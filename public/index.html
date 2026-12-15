@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WhatsApp Bot Pairing</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: linear-gradient(135deg, #0b141a, #111b21 55%, #075e54); color: #e9edef; padding: 20px; }
+  .card { width: 100%; max-width: 420px; background: #1f2c34; border-radius: 20px; padding: 32px 28px;
+          box-shadow: 0 20px 60px rgba(0,0,0,.5); text-align: center; }
+  h1 { font-size: 26px; margin-bottom: 6px; }
+  h1 span { color: #25d366; }
+  p.sub { color: #8696a0; font-size: 14px; margin-bottom: 24px; }
+  label { display: block; text-align: left; font-size: 13px; color: #8696a0; margin-bottom: 6px; }
+  input { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid #2a3942;
+          background: #111b21; color: #e9edef; font-size: 17px; outline: none; }
+  input:focus { border-color: #25d366; }
+  button { width: 100%; margin-top: 16px; padding: 14px; border: none; border-radius: 12px;
+           background: #25d366; color: #0b141a; font-size: 16px; font-weight: 700; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .code { display: none; margin-top: 24px; padding: 20px; border-radius: 14px; background: #111b21;
+          border: 1px dashed #25d366; }
+  .code .label { font-size: 13px; color: #8696a0; margin-bottom: 8px; }
+  .code .value { font-size: 34px; font-weight: 800; letter-spacing: 6px; color: #25d366; }
+  .steps { text-align: left; margin-top: 18px; font-size: 14px; color: #aebac1; line-height: 1.7; }
+  .msg { margin-top: 16px; font-size: 14px; min-height: 20px; }
+  .msg.ok { color: #25d366; }
+  .msg.err { color: #f15c6d; }
+  .stats { margin-top: 22px; font-size: 13px; color: #8696a0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🤖 WhatsApp <span>Bot</span></h1>
+  <p class="sub">Apna number likho, pairing code lo, aur bot apne WhatsApp par laga lo.</p>
+
+  <label for="number">WhatsApp Number (country code ke sath)</label>
+  <input id="number" type="tel" placeholder="923001234567" autocomplete="off">
+  <button id="pairBtn" onclick="getCode()">Pairing Code Lo</button>
+
+  <div class="msg" id="msg"></div>
+
+  <div class="code" id="codeBox">
+    <div class="label">Tumhara Pairing Code</div>
+    <div class="value" id="codeValue">--------</div>
+    <div class="steps">
+      1. WhatsApp kholo → <b>Settings</b> → <b>Linked Devices</b><br>
+      2. <b>Link a Device</b> → <b>Link with phone number instead</b><br>
+      3. Upar wala code likho — bot connect ho jayega ✅<br>
+      4. Phir apne number par <b>.menu</b> likh kar bhejo
+    </div>
+  </div>
+
+  <div class="stats" id="stats"></div>
+</div>
+
+<script>
+let pollTimer = null;
+
+async function getCode() {
+  const number = document.getElementById('number').value.replace(/[^0-9]/g, '');
+  const msg = document.getElementById('msg');
+  const btn = document.getElementById('pairBtn');
+  const codeBox = document.getElementById('codeBox');
+  msg.className = 'msg'; msg.textContent = '';
+  codeBox.style.display = 'none';
+
+  if (number.length < 10) {
+    msg.className = 'msg err';
+    msg.textContent = 'Sahi number likho country code ke sath, maslan 923001234567';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = 'Code ban raha hai...';
+  try {
+    const res = await fetch('/pair', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number })
+    });
+    const data = await res.json();
+    if (data.code) {
+      document.getElementById('codeValue').textContent =
+        data.code.length === 8 ? data.code.slice(0, 4) + '-' + data.code.slice(4) : data.code;
+      codeBox.style.display = 'block';
+      msg.className = 'msg ok';
+      msg.textContent = 'Code mil gaya! WhatsApp main likho, main connection check karta rahunga...';
+      pollStatus(number);
+    } else if (data.status === 'open') {
+      msg.className = 'msg ok';
+      msg.textContent = '✅ Ye number pehle se connected hai! .menu likh kar check karo.';
+    } else {
+      msg.className = 'msg err';
+      msg.textContent = data.error || 'Kuch masla aa gaya, dobara try karo.';
+    }
+  } catch (e) {
+    msg.className = 'msg err';
+    msg.textContent = 'Server se rabta nahi ho saka, dobara try karo.';
+  }
+  btn.disabled = false;
+  btn.textContent = 'Pairing Code Lo';
+}
+
+function pollStatus(number) {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(async () => {
+    try {
+      const res = await fetch('/status/' + number);
+      const data = await res.json();
+      if (data.status === 'open') {
+        clearInterval(pollTimer);
+        const msg = document.getElementById('msg');
+        msg.className = 'msg ok';
+        msg.textContent = '🎉 Bot connect ho gaya! Ab WhatsApp par .menu likho.';
+      }
+    } catch (e) { /* keep polling */ }
+  }, 3000);
+}
+
+fetch('/stats').then(r => r.json()).then(d => {
+  document.getElementById('stats').textContent =
+    'Abhi ' + d.connected + ' number(s) connected hain';
+}).catch(() => {});
+</script>
+</body>
+</html>

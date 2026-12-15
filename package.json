@@ -1,0 +1,1 @@
+{"dependencies":{"@whiskeysockets/baileys":"^6.7.18","express":"^4.19.2","pino":"^9.5.0","play-dl":"^1.9.7","sharp":"^0.35.6"},"description":"Multi-user WhatsApp bot with public pairing dashboard (Baileys)","engines":{"node":">=18"},"main":"index.js","name":"whatsapp-pair-bot","scripts":{"start":"node index.js"},"type":"commonjs","version":"1.0.0"}

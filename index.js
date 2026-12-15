@@ -1,0 +1,534 @@
+// Multi-user WhatsApp bot with public pairing dashboard (Baileys)
+// Anyone can open the dashboard, enter their number, get a pairing code,
+// and link their own WhatsApp. Each number runs as its own session.
+
+const express = require('express');
+const path = require('path');
+const fs = require('fs');
+const pino = require('pino');
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  downloadMediaMessage,
+} = require('@whiskeysockets/baileys');
+const playdl = require('play-dl');
+const sharp = require('sharp');
+
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
+const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
+const MAX_DOWNLOAD_MB = 15;
+
+const PORT = process.env.PORT || 3000;
+const BOT_NAME = process.env.BOT_NAME || 'Froza Bot';
+const OWNER_NAME = process.env.OWNER_NAME || 'Abdullah';
+const PREFIX = process.env.PREFIX || '.';
+const SESSIONS_DIR = path.join(__dirname, 'sessions');
+
+if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
+
+// number -> { sock, status: 'connecting'|'open'|'closed', pairingCode }
+const sessions = new Map();
+
+function cleanNumber(raw) {
+  return String(raw || '').replace(/[^0-9]/g, '');
+}
+
+function isValidNumber(num) {
+  return /^[0-9]{10,15}$/.test(num);
+}
+
+async function startSession(number) {
+  const existing = sessions.get(number);
+  if (existing && existing.status !== 'closed') return existing;
+
+  const authDir = path.join(SESSIONS_DIR, number);
+  const { state, saveCreds } = await useMultiFileAuthState(authDir);
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    printQRInTerminal: false,
+    logger: pino({ level: 'silent' }),
+    browser: ['Ubuntu', 'Chrome', '20.0.04'],
+  });
+
+  const entry = { sock, status: 'connecting', pairingCode: null };
+  sessions.set(number, entry);
+
+  sock.ev.on('creds.update', saveCreds);
+
+  sock.ev.on('connection.update', async (update) => {
+    const { connection, lastDisconnect } = update;
+    if (connection === 'open') {
+      entry.status = 'open';
+      entry.pairingCode = null;
+      console.log(`[${number}] connected`);
+      try {
+        await sock.sendMessage(number + '@s.whatsapp.net', {
+          text: `✅ *${BOT_NAME} connected successfully!*\n\nType *${PREFIX}menu* to see commands.`,
+        });
+      } catch (e) { /* ignore */ }
+    } else if (connection === 'close') {
+      entry.status = 'closed';
+      const code = lastDisconnect?.error?.output?.statusCode;
+      console.log(`[${number}] closed, code=${code}`);
+      if (code === DisconnectReason.loggedOut) {
+        // User unlinked the device: wipe session so they can pair again fresh
+        sessions.delete(number);
+        fs.rmSync(authDir, { recursive: true, force: true });
+      } else {
+        // Temporary drop: reconnect after a short delay
+        setTimeout(() => startSession(number).catch(console.error), 3000);
+      }
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    for (const msg of messages) {
+      try {
+        await handleMessage(number, sock, msg);
+      } catch (e) {
+        console.error(`[${number}] message error:`, e.message);
+      }
+    }
+  });
+
+  // If this number has never paired, generate a pairing code
+  if (!sock.authState.creds.registered) {
+    // Small delay so the socket is ready before requesting the code
+    await new Promise((r) => setTimeout(r, 2000));
+    try {
+      const code = await sock.requestPairingCode(number);
+      entry.pairingCode = code;
+      console.log(`[${number}] pairing code: ${code}`);
+    } catch (e) {
+      console.error(`[${number}] pairing code error:`, e.message);
+    }
+  }
+
+  return entry;
+}
+
+// ---------------- Commands ----------------
+// Add your own functions here. Each command receives (sock, msg, args, from).
+
+function menuText() {
+  return (
+    `🤖 *${BOT_NAME}*\n` +
+    `👑 Owner: ${OWNER_NAME}\n\n` +
+    `*General:*\n` +
+    `${PREFIX}menu — ye menu\n` +
+    `${PREFIX}ping — bot speed check\n` +
+    `${PREFIX}alive — bot online hai ya nahi\n` +
+    `${PREFIX}time — current time (PKT)\n` +
+    `${PREFIX}owner — owner info\n\n` +
+    `*Group (admin only):*\n` +
+    `${PREFIX}tagall — sab ko tag karo\n` +
+    `${PREFIX}hidetag <text> — chhupa tag sab ko\n` +
+    `${PREFIX}kick @user — member nikalo\n` +
+    `${PREFIX}add 92300xxxxxxx — member add karo\n` +
+    `${PREFIX}promote @user — admin banao\n` +
+    `${PREFIX}demote @user — admin hatao\n` +
+    `${PREFIX}antilink on/off — link protection\n\n` +
+    `*Downloader / Media:*\n` +
+    `${PREFIX}yt <link ya naam> — YouTube video\n` +
+    `${PREFIX}yta <link ya naam> — YouTube audio (MP3)\n` +
+    `${PREFIX}tiktok <link> — TikTok video (bina watermark)\n` +
+    `${PREFIX}sticker — photo par reply karke sticker banao\n\n` +
+    `*AI:*\n` +
+    `${PREFIX}ai <sawal> — ChatGPT se poochho\n`
+  );
+}
+
+// ---------------- Group helpers ----------------
+
+// antilink settings per group, saved to a small JSON file
+const SETTINGS_FILE = path.join(SESSIONS_DIR, 'group-settings.json');
+let groupSettings = {};
+try { groupSettings = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8')); } catch (e) { groupSettings = {}; }
+function saveGroupSettings() {
+  try { fs.writeFileSync(SETTINGS_FILE, JSON.stringify(groupSettings, null, 2)); } catch (e) { /* ignore */ }
+}
+
+function senderJid(msg) {
+  return msg.key.participant || msg.key.remoteJid;
+}
+
+async function groupInfo(sock, from) {
+  const meta = await sock.groupMetadata(from);
+  const admins = meta.participants.filter((p) => p.admin).map((p) => p.id);
+  return { meta, admins };
+}
+
+async function requireGroupAdmin(sock, msg, from) {
+  if (!from.endsWith('@g.us')) {
+    await sock.sendMessage(from, { text: '❌ Ye command sirf group main chalti hai.' }, { quoted: msg });
+    return null;
+  }
+  const { meta, admins } = await groupInfo(sock, from);
+  const sender = senderJid(msg);
+  const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+  if (!msg.key.fromMe && !admins.includes(sender)) {
+    await sock.sendMessage(from, { text: '❌ Sirf group admin ye command use kar sakta hai.' }, { quoted: msg });
+    return null;
+  }
+  if (!admins.includes(botJid)) {
+    await sock.sendMessage(from, { text: '❌ Pehle bot ko group admin banao, phir ye command chalegi.' }, { quoted: msg });
+    return null;
+  }
+  return { meta, admins };
+}
+
+function mentionedJids(msg) {
+  return msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+}
+
+function quotedParticipant(msg) {
+  return msg.message?.extendedTextMessage?.contextInfo?.participant || null;
+}
+
+function targetJids(msg, args) {
+  const mentioned = mentionedJids(msg);
+  if (mentioned.length) return mentioned;
+  const quoted = quotedParticipant(msg);
+  if (quoted) return [quoted];
+  const num = cleanNumber(args.join(''));
+  if (isValidNumber(num)) return [num + '@s.whatsapp.net'];
+  return [];
+}
+
+const commands = {
+  async menu(sock, msg, args, from) {
+    await sock.sendMessage(from, { text: menuText() }, { quoted: msg });
+  },
+  async ping(sock, msg, args, from) {
+    const start = Date.now();
+    await sock.sendMessage(from, { text: '🏓 Pong!' }, { quoted: msg });
+    const ms = Date.now() - start;
+    await sock.sendMessage(from, { text: `⚡ Speed: ${ms}ms` }, { quoted: msg });
+  },
+  async alive(sock, msg, args, from) {
+    await sock.sendMessage(
+      from,
+      { text: `✅ *${BOT_NAME} is alive and running!*\n👑 Owner: ${OWNER_NAME}` },
+      { quoted: msg }
+    );
+  },
+  async time(sock, msg, args, from) {
+    const now = new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
+    await sock.sendMessage(from, { text: `🕐 Pakistan Time: ${now}` }, { quoted: msg });
+  },
+  async owner(sock, msg, args, from) {
+    await sock.sendMessage(
+      from,
+      { text: `👑 *Owner:* ${OWNER_NAME}\n🤖 *Bot:* ${BOT_NAME}` },
+      { quoted: msg }
+    );
+  },
+
+  // -------- Group commands --------
+  async tagall(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const members = ctx.meta.participants.map((p) => p.id);
+    const header = args.length ? args.join(' ') : '📢 *Attention everyone!*';
+    const lines = members.map((id) => `@${id.split('@')[0]}`).join('\n');
+    await sock.sendMessage(from, { text: `${header}\n\n${lines}`, mentions: members });
+  },
+  async hidetag(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const members = ctx.meta.participants.map((p) => p.id);
+    const text = args.length ? args.join(' ') : '📢';
+    await sock.sendMessage(from, { text, mentions: members });
+  },
+  async kick(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const targets = targetJids(msg, args);
+    if (!targets.length) {
+      return sock.sendMessage(from, { text: `❌ User ko tag karo ya us ke message par reply karke ${PREFIX}kick likho.` }, { quoted: msg });
+    }
+    await sock.groupParticipantsUpdate(from, targets, 'remove');
+    await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
+  },
+  async add(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const num = cleanNumber(args.join(''));
+    if (!isValidNumber(num)) {
+      return sock.sendMessage(from, { text: `❌ Sahi number likho, maslan ${PREFIX}add 923001234567` }, { quoted: msg });
+    }
+    const jid = num + '@s.whatsapp.net';
+    const result = await sock.groupParticipantsUpdate(from, [jid], 'add');
+    const status = result?.[0]?.status;
+    if (status === '200') {
+      await sock.sendMessage(from, { text: `✅ @${num} group main add ho gaya.`, mentions: [jid] });
+    } else {
+      await sock.sendMessage(from, { text: `⚠️ @${num} add nahi ho saka (privacy settings ho sakti hain). Invite link bhej do.`, mentions: [jid] });
+    }
+  },
+  async promote(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const targets = targetJids(msg, args);
+    if (!targets.length) {
+      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${PREFIX}promote likho.` }, { quoted: msg });
+    }
+    await sock.groupParticipantsUpdate(from, targets, 'promote');
+    await sock.sendMessage(from, { text: `👑 ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ab admin hai.`, mentions: targets });
+  },
+  async demote(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const targets = targetJids(msg, args);
+    if (!targets.length) {
+      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${PREFIX}demote likho.` }, { quoted: msg });
+    }
+    await sock.groupParticipantsUpdate(from, targets, 'demote');
+    await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} se admin hata diya.`, mentions: targets });
+  },
+  async antilink(sock, msg, args, from) {
+    const ctx = await requireGroupAdmin(sock, msg, from);
+    if (!ctx) return;
+    const arg = (args[0] || '').toLowerCase();
+    if (arg !== 'on' && arg !== 'off') {
+      const current = groupSettings[from]?.antilink ? 'ON ✅' : 'OFF ❌';
+      return sock.sendMessage(from, { text: `🔗 Antilink abhi *${current}* hai.\n${PREFIX}antilink on / ${PREFIX}antilink off` }, { quoted: msg });
+    }
+    groupSettings[from] = { ...(groupSettings[from] || {}), antilink: arg === 'on' };
+    saveGroupSettings();
+    await sock.sendMessage(from, { text: arg === 'on' ? '🔗✅ Antilink ON — ab group main link bhejne par message delete ho jayega.' : '🔗❌ Antilink OFF kar diya.' }, { quoted: msg });
+  },
+
+  // -------- AI chat (ChatGPT) --------
+  async ai(sock, msg, args, from) {
+    const question = args.join(' ').trim();
+    if (!question) {
+      return sock.sendMessage(from, { text: `❌ Sawal likho, maslan ${PREFIX}ai Pakistan ka capital kya hai?` }, { quoted: msg });
+    }
+    if (!OPENAI_API_KEY) {
+      return sock.sendMessage(from, { text: '⚠️ AI abhi set nahi hai. Owner ko server par OPENAI_API_KEY lagani hogi.' }, { quoted: msg });
+    }
+    await sock.sendMessage(from, { text: '🤖 Soch raha hoon...' }, { quoted: msg });
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify({
+          model: OPENAI_MODEL,
+          messages: [
+            { role: 'system', content: `Tum ${BOT_NAME} ho, ek helpful WhatsApp assistant. Jawab mukhtasar aur saaf do. User jis language main likhe, usi main jawab do.` },
+            { role: 'user', content: question },
+          ],
+          max_tokens: 700,
+        }),
+      });
+      const data = await res.json();
+      const answer = data?.choices?.[0]?.message?.content;
+      if (!answer) throw new Error(data?.error?.message || 'empty response');
+      await sock.sendMessage(from, { text: `🤖 ${answer}` }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ AI se jawab nahi mila: ${e.message}` }, { quoted: msg });
+    }
+  },
+
+  // -------- Downloader --------
+  async yt(sock, msg, args, from) {
+    await downloadYouTube(sock, msg, args, from, false);
+  },
+  async yta(sock, msg, args, from) {
+    await downloadYouTube(sock, msg, args, from, true);
+  },
+  async tiktok(sock, msg, args, from) {
+    const url = (args.join(' ').match(/https?:\/\/\S+/) || [])[0];
+    if (!url || !/tiktok\.com/.test(url)) {
+      return sock.sendMessage(from, { text: `❌ TikTok link do, maslan ${PREFIX}tiktok https://vt.tiktok.com/xxxx` }, { quoted: msg });
+    }
+    await sock.sendMessage(from, { text: '⏳ TikTok video download ho rahi hai...' }, { quoted: msg });
+    try {
+      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
+      const data = await res.json();
+      const videoUrl = data?.data?.play;
+      if (!videoUrl) throw new Error('video nahi mili (link check karo)');
+      const buffer = await fetchBuffer(videoUrl);
+      if (buffer.length > MAX_DOWNLOAD_MB * 1024 * 1024) {
+        return sock.sendMessage(from, { text: `⚠️ Video ${MAX_DOWNLOAD_MB}MB se bari hai, WhatsApp par nahi bheji ja sakti.` }, { quoted: msg });
+      }
+      await sock.sendMessage(from, { video: buffer, caption: `🎵 ${data.data.title || 'TikTok Video'}` }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ Download fail: ${e.message}` }, { quoted: msg });
+    }
+  },
+
+  // -------- Sticker maker --------
+  async sticker(sock, msg, args, from) {
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
+    if (!imageMsg) {
+      return sock.sendMessage(from, { text: `❌ Kisi photo par reply karke ${PREFIX}sticker likho, ya photo ke caption main ${PREFIX}sticker likho.` }, { quoted: msg });
+    }
+    try {
+      const fakeMsg = { key: msg.key, message: { imageMessage: imageMsg } };
+      const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {});
+      const webp = await sharp(buffer)
+        .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+        .webp()
+        .toBuffer();
+      await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ Sticker nahi ban saka: ${e.message}` }, { quoted: msg });
+    }
+  },
+};
+
+async function fetchBuffer(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+async function downloadYouTube(sock, msg, args, from, audioOnly) {
+  const query = args.join(' ').trim();
+  if (!query) {
+    return sock.sendMessage(from, { text: `❌ Link ya video ka naam likho, maslan ${PREFIX}${audioOnly ? 'yta' : 'yt'} atif aslam song` }, { quoted: msg });
+  }
+  await sock.sendMessage(from, { text: '⏳ Download ho raha hai, thoda wait karo...' }, { quoted: msg });
+  try {
+    let url = query;
+    if (!/^https?:\/\//.test(query)) {
+      const results = await playdl.search(query, { limit: 1, source: { youtube: 'video' } });
+      if (!results.length) throw new Error('video nahi mili');
+      url = results[0].url;
+    }
+    const info = await playdl.video_info(url);
+    const title = info.video_details.title;
+    const durationSec = info.video_details.durationInSec || 0;
+    if (durationSec > 900) {
+      return sock.sendMessage(from, { text: '⚠️ Video 15 minute se lambi hai, download nahi kar sakta. Chhoti video try karo.' }, { quoted: msg });
+    }
+    const stream = await playdl.stream(url, { quality: audioOnly ? 0 : 2 });
+    const chunks = [];
+    let total = 0;
+    for await (const chunk of stream.stream) {
+      total += chunk.length;
+      if (total > MAX_DOWNLOAD_MB * 1024 * 1024) {
+        stream.stream.destroy();
+        return sock.sendMessage(from, { text: `⚠️ File ${MAX_DOWNLOAD_MB}MB se bari hai, WhatsApp par nahi bheji ja sakti.` }, { quoted: msg });
+      }
+      chunks.push(chunk);
+    }
+    const buffer = Buffer.concat(chunks);
+    if (audioOnly) {
+      await sock.sendMessage(from, { audio: buffer, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }, { quoted: msg });
+    } else {
+      await sock.sendMessage(from, { video: buffer, caption: `🎬 ${title}` }, { quoted: msg });
+    }
+  } catch (e) {
+    await sock.sendMessage(from, { text: `❌ Download fail: ${e.message}` }, { quoted: msg });
+  }
+}
+
+async function handleMessage(number, sock, msg) {
+  if (!msg.message) return;
+  const from = msg.key.remoteJid;
+  if (!from || from === 'status@broadcast') return;
+
+  const text =
+    msg.message.conversation ||
+    msg.message.extendedTextMessage?.text ||
+    msg.message.imageMessage?.caption ||
+    msg.message.videoMessage?.caption ||
+    '';
+
+  const trimmed = text.trim();
+
+  // Antilink: delete link messages from non-admins in protected groups
+  if (from.endsWith('@g.us') && groupSettings[from]?.antilink && !msg.key.fromMe) {
+    const linkRegex = /(https?:\/\/|www\.|chat\.whatsapp\.com|wa\.me\/)/i;
+    if (linkRegex.test(trimmed)) {
+      try {
+        const { admins } = await groupInfo(sock, from);
+        const sender = senderJid(msg);
+        const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+        if (!admins.includes(sender) && admins.includes(botJid)) {
+          await sock.sendMessage(from, { delete: msg.key });
+          await sock.sendMessage(from, {
+            text: `⚠️ @${sender.split('@')[0]} is group main links allowed nahi hain!`,
+            mentions: [sender],
+          });
+          return;
+        }
+      } catch (e) { /* if check fails, let the message pass */ }
+    }
+  }
+
+  if (!trimmed.startsWith(PREFIX)) return;
+
+  const [rawCmd, ...args] = trimmed.slice(PREFIX.length).split(/\s+/);
+  const cmd = (rawCmd || '').toLowerCase();
+  const handler = commands[cmd];
+  if (handler) await handler(sock, msg, args, from);
+}
+
+// ---------------- Web dashboard ----------------
+
+const app = express();
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+
+// POST /pair  { number: "923001234567" }  -> { code: "ABCD1234" } or { status: "open" }
+app.post('/pair', async (req, res) => {
+  const number = cleanNumber(req.body.number);
+  if (!isValidNumber(number)) {
+    return res.status(400).json({ error: 'Sahi number likho country code ke sath, maslan 923001234567' });
+  }
+  try {
+    const entry = await startSession(number);
+    if (entry.status === 'open') {
+      return res.json({ status: 'open', message: 'Ye number pehle se connected hai ✅' });
+    }
+    // Wait briefly for the pairing code to be generated
+    for (let i = 0; i < 10 && !entry.pairingCode && entry.status !== 'open'; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (entry.pairingCode) return res.json({ code: entry.pairingCode });
+    if (entry.status === 'open') return res.json({ status: 'open' });
+    return res.status(500).json({ error: 'Pairing code nahi ban saka, dobara try karo' });
+  } catch (e) {
+    console.error('pair error:', e);
+    return res.status(500).json({ error: 'Server error, dobara try karo' });
+  }
+});
+
+// GET /status/:number -> { status: 'open'|'connecting'|'closed'|'none' }
+app.get('/status/:number', (req, res) => {
+  const number = cleanNumber(req.params.number);
+  const entry = sessions.get(number);
+  res.json({ status: entry ? entry.status : 'none' });
+});
+
+// GET /stats -> how many numbers are connected right now
+app.get('/stats', (req, res) => {
+  let open = 0;
+  for (const e of sessions.values()) if (e.status === 'open') open++;
+  res.json({ connected: open, total: sessions.size });
+});
+
+app.listen(PORT, async () => {
+  console.log(`${BOT_NAME} dashboard running on port ${PORT}`);
+  // Reconnect previously paired numbers
+  try {
+    const dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d));
+    for (const number of dirs) {
+      console.log(`Reconnecting ${number}...`);
+      startSession(number).catch(console.error);
+    }
+  } catch (e) { /* no sessions yet */ }
+});
