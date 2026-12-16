@@ -45,6 +45,7 @@
 | `.alive` | Bot online hai ya nahi |
 | `.time` | Pakistan time |
 | `.owner` | Owner info |
+| `.block <number>` | Number block karo (ya user ki chat main sirf `.block`) |
 
 ### Group (Admin Only)
 | Command | Kaam |

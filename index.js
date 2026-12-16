@@ -236,9 +236,42 @@ function senderJid(msg) {
   return msg.key.participant || msg.key.remoteJid;
 }
 
+// WhatsApp ab aksar phone number ki jagah hidden ID (@lid) bhejta hai.
+// Ek hi bande ki saari IDs (phone JID + LID) ikathi rakho, warna admin
+// check aur .block jaisi commands LID wali chats/groups main fail hongi.
+function bareJid(jid) {
+  if (!jid) return null;
+  const [user, server] = String(jid).split('@');
+  if (!server) return null;
+  return user.split(':')[0] + '@' + server;
+}
+
+function participantIds(p) {
+  return [p?.id, p?.jid, p?.lid].map(bareJid).filter(Boolean);
+}
+
+function senderIds(msg) {
+  return [
+    msg.key.participant,
+    msg.key.participantAlt,
+    msg.key.remoteJid,
+    msg.key.remoteJidAlt,
+  ].map(bareJid).filter(Boolean);
+}
+
+function botIds(sock) {
+  const ids = [sock.user?.id, sock.user?.jid, sock.user?.lid].map(bareJid).filter(Boolean);
+  // sock.user.id device suffix ke sath phone JID hota hai; bare form upar aa gaya
+  return [...new Set(ids)];
+}
+
+function anyAdmin(ids, admins) {
+  return ids.some((id) => admins.includes(id));
+}
+
 async function groupInfo(sock, from) {
   const meta = await sock.groupMetadata(from);
-  const admins = meta.participants.filter((p) => p.admin).map((p) => p.id);
+  const admins = meta.participants.filter((p) => p.admin).flatMap(participantIds);
   return { meta, admins };
 }
 
@@ -248,13 +281,11 @@ async function requireGroupAdmin(sock, msg, from) {
     return null;
   }
   const { meta, admins } = await groupInfo(sock, from);
-  const sender = senderJid(msg);
-  const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-  if (!msg.key.fromMe && !admins.includes(sender)) {
+  if (!msg.key.fromMe && !anyAdmin(senderIds(msg), admins)) {
     await sock.sendMessage(from, { text: '❌ Sirf group admin ye command use kar sakta hai.' }, { quoted: msg });
     return null;
   }
-  if (!admins.includes(botJid)) {
+  if (!anyAdmin(botIds(sock), admins)) {
     await sock.sendMessage(from, { text: '❌ Pehle bot ko group admin banao, phir ye command chalegi.' }, { quoted: msg });
     return null;
   }
@@ -323,17 +354,27 @@ const commands = {
     const num = cleanNumber(args.join(''));
     if (isValidNumber(num)) {
       target = num + '@s.whatsapp.net';
-    } else if (from.endsWith('@s.whatsapp.net')) {
-      target = from; // private chat wala user
+    } else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) {
+      // Private chat wala user — LID chat main phone JID alt field main hota hai
+      target = bareJid(msg.key.remoteJidAlt) || bareJid(from);
     } else {
-      target = quotedParticipant(msg) || mentionedJids(msg)[0] || null;
+      target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
+      // Group main quoted/mentioned banda LID ho to group list se phone JID nikalo
+      if (target && target.endsWith('@lid') && from.endsWith('@g.us')) {
+        try {
+          const meta = await sock.groupMetadata(from);
+          const person = meta.participants.find((p) => participantIds(p).includes(target));
+          if (person?.jid) target = bareJid(person.jid);
+        } catch (e) { /* LID par hi try hoga */ }
+      }
     }
     if (!target) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${PREFIX}block 923001234567 — ya kisi user ki chat main ${PREFIX}block likho.` }, { quoted: msg });
     }
     try {
       await sock.updateBlockStatus(target, 'block');
-      await sock.sendMessage(from, { text: `🚫 Block ho gaya: +${target.split('@')[0]}` }, { quoted: msg });
+      const label = target.endsWith('@s.whatsapp.net') ? `+${target.split('@')[0]}` : 'ye user';
+      await sock.sendMessage(from, { text: `🚫 Block ho gaya: ${label}` }, { quoted: msg });
     } catch (e) {
       await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}` }, { quoted: msg });
     }
@@ -361,13 +402,10 @@ const commands = {
     if (!from.endsWith('@g.us')) return;
     try {
       const { admins } = await groupInfo(sock, from);
-      const sender = senderJid(msg);
-      const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-      const senderIsAdmin = msg.key.fromMe || admins.includes(sender) ||
-        admins.includes((msg.key.participantAlt || '').split(':')[0] + '@s.whatsapp.net');
+      const senderIsAdmin = msg.key.fromMe || anyAdmin(senderIds(msg), admins);
       if (!senderIsAdmin) return; // admin nahi — khamoshi
-      if (!admins.includes(botJid)) return; // bot admin nahi — koi reply nahi
-      const targets = targetJids(msg, args).filter((t) => t !== botJid);
+      if (!anyAdmin(botIds(sock), admins)) return; // bot admin nahi — koi reply nahi
+      const targets = targetJids(msg, args).filter((t) => !botIds(sock).includes(bareJid(t)));
       if (!targets.length) return;
       await sock.groupParticipantsUpdate(from, targets, 'remove');
       await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
@@ -763,8 +801,7 @@ async function handleMessage(number, sock, msg) {
       try {
         const { admins } = await groupInfo(sock, from);
         const sender = senderJid(msg);
-        const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
-        if (!admins.includes(sender) && admins.includes(botJid)) {
+        if (!anyAdmin(senderIds(msg), admins) && anyAdmin(botIds(sock), admins)) {
           await sock.sendMessage(from, { delete: msg.key });
           await sock.sendMessage(from, {
             text: `⚠️ @${sender.split('@')[0]} is group main links allowed nahi hain!`,
