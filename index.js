@@ -576,10 +576,19 @@ const ownerCommands = {
 };
 
 function isOwnerMessage(number, msg) {
-  const senderNum = msg.key.fromMe
-    ? number
-    : String(senderJid(msg) || '').split('@')[0].split(':')[0];
-  return senderNum === OWNER_NUMBER;
+  if (msg.key.fromMe) return number === OWNER_NUMBER;
+  // WhatsApp ab aksar sender ko hidden LID (@lid) se bhejta hai, phone
+  // number participantAlt / remoteJidAlt main hota hai — dono check karo,
+  // warna owner ki apni command bhi chup chaap ignore ho jayegi.
+  const candidates = [
+    msg.key.participant,
+    msg.key.participantAlt,
+    msg.key.remoteJid,
+    msg.key.remoteJidAlt,
+  ];
+  return candidates.some(
+    (jid) => String(jid || '').split('@')[0].split(':')[0] === OWNER_NUMBER
+  );
 }
 
 async function handleMessage(number, sock, msg) {
