@@ -193,6 +193,7 @@ function menuText(showOwner = false) {
     `│ ➤ ${p}alive\n` +
     `│ ➤ ${p}time\n` +
     `│ ➤ ${p}owner\n` +
+    `│ ➤ ${p}block <number>\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 👑 *GROUP* 」─╮\n` +
     `│ ➤ ${p}tagall\n` +
@@ -313,6 +314,29 @@ const commands = {
       { text: `👑 *Owner:* ${OWNER_NAME}\n🤖 *Bot:* ${BOT_NAME}` },
       { quoted: msg }
     );
+  },
+
+  // .block <number> — diya hua number block karo
+  // .block (kisi user ki chat main) — wahi user block ho jayega
+  async block(sock, msg, args, from) {
+    let target = null;
+    const num = cleanNumber(args.join(''));
+    if (isValidNumber(num)) {
+      target = num + '@s.whatsapp.net';
+    } else if (from.endsWith('@s.whatsapp.net')) {
+      target = from; // private chat wala user
+    } else {
+      target = quotedParticipant(msg) || mentionedJids(msg)[0] || null;
+    }
+    if (!target) {
+      return sock.sendMessage(from, { text: `❌ Number likho, maslan ${PREFIX}block 923001234567 — ya kisi user ki chat main ${PREFIX}block likho.` }, { quoted: msg });
+    }
+    try {
+      await sock.updateBlockStatus(target, 'block');
+      await sock.sendMessage(from, { text: `🚫 Block ho gaya: +${target.split('@')[0]}` }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}` }, { quoted: msg });
+    }
   },
 
   // -------- Group commands --------
