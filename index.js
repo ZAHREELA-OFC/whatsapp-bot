@@ -540,7 +540,39 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
 // Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
 // dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
 const ownerCommands = {
-  // Owner functions yahan add hongay
+  // .chreact <channel post link> [emoji]
+  // Sab connected users us channel post par react karte hain
+  async chreact(sock, msg, args, from) {
+    const link = args[0] || '';
+    const emoji = args[1] || '❤️';
+    const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)\/(\d+)/);
+    if (!match) {
+      return sock.sendMessage(from, { text: `❌ Channel post ka sahi link do.\nMaslan: ${PREFIX}chreact https://whatsapp.com/channel/0029VaXXXX/123` }, { quoted: msg });
+    }
+    const [, inviteCode, serverId] = match;
+    const connected = [...sessions.entries()].filter(([, e]) => e.status === 'open');
+    if (!connected.length) {
+      return sock.sendMessage(from, { text: '❌ Abhi koi user connected nahi hai.' }, { quoted: msg });
+    }
+    await sock.sendMessage(from, { text: `⏳ ${connected.length} connected users se react karwa raha hoon ${emoji} ...` }, { quoted: msg });
+    let ok = 0;
+    let fail = 0;
+    for (const [, entry] of connected) {
+      try {
+        const meta = await entry.sock.newsletterMetadata('invite', inviteCode);
+        if (!meta?.id) throw new Error('channel nahi mila');
+        await entry.sock.newsletterReactMessage(meta.id, serverId, emoji);
+        ok++;
+      } catch (e) {
+        fail++;
+      }
+      // Rate limit se bachne ke liye halki si delay
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    await sock.sendMessage(from, {
+      text: `✅ *Channel React Complete*\n${emoji} React ho gaya: ${ok} users\n❌ Fail: ${fail} users\n👥 Total connected: ${connected.length}`,
+    }, { quoted: msg });
+  },
 };
 
 function isOwnerMessage(number, msg) {
