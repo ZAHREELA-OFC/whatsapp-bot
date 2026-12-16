@@ -19,6 +19,16 @@ Group commands (bot must be group admin; only group admins / bot owner can run t
 - `.promote @user` / `.demote @user` — make/remove admin
 - `.antilink on/off` — auto-delete link messages from non-admins
 
+Downloader / sticker / AI:
+- `.yt <link ya naam>` — YouTube video download
+- `.yta <link ya naam>` — YouTube audio (MP3)
+- `.tiktok <link>` — TikTok video bina watermark
+- `.sticker` — photo par reply karke sticker banao
+- `.ai <sawal>` — ChatGPT jawab (OPENAI_API_KEY zaroori hai)
+
+Downloader limit: 15MB / 15 minute se bari file WhatsApp par nahi jati,
+bot khud bata deta hai.
+
 Add more functions in `index.js` inside the `commands` object.
 
 ## Run locally
@@ -31,16 +41,23 @@ Open http://localhost:3000
 ## Deploy on Heroku
 Heroku has no free dynos anymore; the cheapest is the Eco dyno (~$5/month).
 
-1. Create a Heroku account and install the Heroku CLI.
-2. In this folder:
-   ```
-   git init
-   git add .
-   git commit -m "whatsapp bot"
-   heroku create your-bot-name
-   git push heroku main
-   ```
-3. Open `https://your-bot-name.herokuapp.com` — that is the public pairing dashboard.
+Repo pehle se GitHub par hai (private): `ZAHREELA-OFC/whatsapp-bot`.
+Heroku ko seedha GitHub se connect karo, CLI ki zaroorat nahi:
+
+1. heroku.com par account banao / login karo (card lagega, Eco dyno paid hai).
+2. Dashboard → **New → Create new app** → app ka naam rakho (maslan
+   `zahreela-whatsapp-bot`) → Create app.
+3. App khulne par **Deploy** tab → Deployment method main **GitHub** chuno →
+   Connect to GitHub → `whatsapp-bot` repo search karke **Connect** dabao.
+4. Neeche **Manual deploy** main branch `main` chuno → **Deploy Branch**.
+   (Chaho to **Enable Automatic Deploys** bhi on kar do — phir GitHub par
+   har push khud Heroku par deploy ho jayega.)
+5. Deploy ho jaye to **Resources** tab main `web` dyno ON confirm karo aur
+   Eco dyno select karo.
+6. **Settings → Config Vars** main neeche wale vars lagao (khaas kar
+   `OPENAI_API_KEY`, warna `.ai` command nahi chalegi).
+7. **Open app** dabao — jo page khulega wahi public pairing dashboard hai.
+   Us ka link jis ko doge, wo apna number pair kar sakega.
 
 Optional config vars (Heroku → Settings → Config Vars):
 - `BOT_NAME` — bot ka naam
