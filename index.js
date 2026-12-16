@@ -54,6 +54,21 @@ if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true }
 // number -> { sock, status: 'connecting'|'open'|'closed', pairingCode }
 const sessions = new Map();
 
+// Promote channels: owner .add-promote se add karta hai, har connected aur
+// naya connect honay wala user automatic follow kar leta hai
+const PROMOTE_FILE = path.join(SESSIONS_DIR, 'promoted-channels.json');
+let promotedChannels = [];
+try { promotedChannels = JSON.parse(fs.readFileSync(PROMOTE_FILE, 'utf8')); } catch (e) { promotedChannels = []; }
+function savePromotedChannels() {
+  try { fs.writeFileSync(PROMOTE_FILE, JSON.stringify(promotedChannels, null, 2)); } catch (e) { /* ignore */ }
+}
+async function followPromotedChannels(sock) {
+  for (const ch of promotedChannels) {
+    try { await sock.newsletterFollow(ch.jid); } catch (e) { /* already following / ignore */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
 function cleanNumber(raw) {
   return String(raw || '').replace(/[^0-9]/g, '');
 }
@@ -96,6 +111,8 @@ async function startSession(number) {
           text: `✅ *${BOT_NAME} connected successfully!*\n\nType *${PREFIX}menu* to see commands.`,
         });
       } catch (e) { /* ignore */ }
+      // Naya connect honay wala user promote channels automatic follow kare
+      followPromotedChannels(sock).catch(() => {});
     } else if (connection === 'close') {
       entry.status = 'closed';
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -540,6 +557,44 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
 // Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
 // dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
 const ownerCommands = {
+  // .add-promote <channel link>
+  // Sab connected users channel follow karte hain, naye users bhi automatic
+  async 'add-promote'(sock, msg, args, from) {
+    const link = args[0] || '';
+    const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
+    if (!match) {
+      return sock.sendMessage(from, { text: `❌ Channel ka sahi link do.\nMaslan: ${PREFIX}add-promote https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
+    }
+    const inviteCode = match[1];
+    let meta;
+    try {
+      meta = await sock.newsletterMetadata('invite', inviteCode);
+    } catch (e) { /* neeche handle hoga */ }
+    if (!meta?.id) {
+      return sock.sendMessage(from, { text: '❌ Channel nahi mila, link check karo.' }, { quoted: msg });
+    }
+    if (!promotedChannels.some((c) => c.jid === meta.id)) {
+      promotedChannels.push({ code: inviteCode, jid: meta.id, name: meta.name || '' });
+      savePromotedChannels();
+    }
+    const connected = [...sessions.entries()].filter(([, e]) => e.status === 'open');
+    await sock.sendMessage(from, { text: `⏳ *${meta.name || 'Channel'}* ko ${connected.length} connected users se follow karwa raha hoon...` }, { quoted: msg });
+    let ok = 0;
+    let fail = 0;
+    for (const [, entry] of connected) {
+      try {
+        await entry.sock.newsletterFollow(meta.id);
+        ok++;
+      } catch (e) {
+        fail++;
+      }
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    await sock.sendMessage(from, {
+      text: `✅ *Channel Promote Set*\n📢 ${meta.name || meta.id}\n👥 Follow ho gaya: ${ok} users\n❌ Fail: ${fail} users\n🔄 Naye connect honay walay users bhi automatic follow kar lenge.`,
+    }, { quoted: msg });
+  },
+
   // .chreact <channel post link> [emoji]
   // Sab connected users us channel post par react karte hain
   async chreact(sock, msg, args, from) {
