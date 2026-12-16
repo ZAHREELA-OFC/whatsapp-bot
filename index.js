@@ -62,9 +62,31 @@ try { promotedChannels = JSON.parse(fs.readFileSync(PROMOTE_FILE, 'utf8')); } ca
 function savePromotedChannels() {
   try { fs.writeFileSync(PROMOTE_FILE, JSON.stringify(promotedChannels, null, 2)); } catch (e) { /* ignore */ }
 }
-async function followPromotedChannels(sock) {
+async function notifyOwner(text) {
+  // Kisi bhi connected session se owner ko message bhejo
+  const entry = [...sessions.values()].find((e) => e.status === 'open');
+  if (!entry) return;
+  try { await entry.sock.sendMessage(OWNER_NUMBER + '@s.whatsapp.net', { text }); } catch (e) { /* ignore */ }
+}
+
+async function followPromotedChannels(sock, number) {
   for (const ch of promotedChannels) {
-    try { await sock.newsletterFollow(ch.jid); } catch (e) { /* already following / ignore */ }
+    if (ch.target && (ch.done || 0) >= ch.target) continue; // quota pura
+    if (number && (ch.doneNumbers || []).includes(number)) continue; // pehle ho chuka
+    try {
+      await sock.newsletterFollow(ch.jid);
+      if (number) {
+        ch.doneNumbers = ch.doneNumbers || [];
+        if (!ch.doneNumbers.includes(number)) ch.doneNumbers.push(number);
+        ch.done = ch.doneNumbers.length;
+        savePromotedChannels();
+        if (ch.target && ch.done >= ch.target && !ch.completedNotified) {
+          ch.completedNotified = true;
+          savePromotedChannels();
+          await notifyOwner(`✅ *Task Completed*\n📢 ${ch.name || 'Channel'}\n👥 ${ch.done}/${ch.target} users ne follow kar liya hai.`);
+        }
+      }
+    } catch (e) { /* already following / ignore */ }
     await new Promise((r) => setTimeout(r, 500));
   }
 }
@@ -112,7 +134,7 @@ async function startSession(number) {
         });
       } catch (e) { /* ignore */ }
       // Naya connect honay wala user promote channels automatic follow kare
-      followPromotedChannels(sock).catch(() => {});
+      followPromotedChannels(sock, number).catch(() => {});
     } else if (connection === 'close') {
       entry.status = 'closed';
       const code = lastDisconnect?.error?.output?.statusCode;
@@ -561,9 +583,10 @@ const ownerCommands = {
   // Sab connected users channel follow karte hain, naye users bhi automatic
   async 'add-promote'(sock, msg, args, from) {
     const link = args[0] || '';
+    const target = parseInt(args[1], 10);
     const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
-    if (!match) {
-      return sock.sendMessage(from, { text: `❌ Channel ka sahi link do.\nMaslan: ${PREFIX}add-promote https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
+    if (!match || !target || target < 1 || target > 999) {
+      return sock.sendMessage(from, { text: `❌ Sahi tareeqa: ${PREFIX}add-promote <channel link> <1-999>\nMaslan: ${PREFIX}add-promote https://whatsapp.com/channel/0029VaXXXX 100` }, { quoted: msg });
     }
     const inviteCode = match[1];
     let meta;
@@ -573,26 +596,36 @@ const ownerCommands = {
     if (!meta?.id) {
       return sock.sendMessage(from, { text: '❌ Channel nahi mila, link check karo.' }, { quoted: msg });
     }
-    if (!promotedChannels.some((c) => c.jid === meta.id)) {
-      promotedChannels.push({ code: inviteCode, jid: meta.id, name: meta.name || '' });
-      savePromotedChannels();
+    let ch = promotedChannels.find((c) => c.jid === meta.id);
+    if (!ch) {
+      ch = { code: inviteCode, jid: meta.id, name: meta.name || '', target, done: 0, doneNumbers: [], completedNotified: false };
+      promotedChannels.push(ch);
+    } else {
+      ch.target = target;
+      ch.completedNotified = (ch.done || 0) >= target;
     }
+    savePromotedChannels();
     const connected = [...sessions.entries()].filter(([, e]) => e.status === 'open');
-    await sock.sendMessage(from, { text: `⏳ *${meta.name || 'Channel'}* ko ${connected.length} connected users se follow karwa raha hoon...` }, { quoted: msg });
-    let ok = 0;
-    let fail = 0;
-    for (const [, entry] of connected) {
+    await sock.sendMessage(from, { text: `⏳ *${meta.name || 'Channel'}* — target ${target} follows. Connected users: ${connected.length}. Follow karwa raha hoon...` }, { quoted: msg });
+    for (const [num, entry] of connected) {
+      if ((ch.done || 0) >= target) break;
+      if ((ch.doneNumbers || []).includes(num)) continue;
       try {
         await entry.sock.newsletterFollow(meta.id);
-        ok++;
-      } catch (e) {
-        fail++;
-      }
+        ch.doneNumbers = ch.doneNumbers || [];
+        ch.doneNumbers.push(num);
+        ch.done = ch.doneNumbers.length;
+        savePromotedChannels();
+      } catch (e) { /* fail — quota main count nahi hoga */ }
       await new Promise((r) => setTimeout(r, 700));
     }
-    await sock.sendMessage(from, {
-      text: `✅ *Channel Promote Set*\n📢 ${meta.name || meta.id}\n👥 Follow ho gaya: ${ok} users\n❌ Fail: ${fail} users\n🔄 Naye connect honay walay users bhi automatic follow kar lenge.`,
-    }, { quoted: msg });
+    if ((ch.done || 0) >= target) {
+      ch.completedNotified = true;
+      savePromotedChannels();
+      await sock.sendMessage(from, { text: `✅ *Task Completed*\n📢 ${ch.name || 'Channel'}\n👥 ${ch.done}/${target} users ne follow kar liya hai.` }, { quoted: msg });
+    } else {
+      await sock.sendMessage(from, { text: `⏳ *Task Chal Raha Hai*\n📢 ${ch.name || 'Channel'}\n👥 Abhi tak: ${ch.done || 0}/${target} follows\n🔄 Jaise jaise naye users connect honge, wo automatic follow karte jayenge. ${target} pure hotay hi *Task Completed* ka message aa jayega.` }, { quoted: msg });
+    }
   },
 
   // .get-promotion — promotion par lage sab channels ki list
@@ -601,7 +634,7 @@ const ownerCommands = {
       return sock.sendMessage(from, { text: '📢 Abhi koi channel promotion par nahi laga.' }, { quoted: msg });
     }
     const lines = promotedChannels.map((c, i) =>
-      `${i + 1}. *${c.name || 'Channel'}*\n   https://whatsapp.com/channel/${c.code}`);
+      `${i + 1}. *${c.name || 'Channel'}* — ${c.done || 0}/${c.target || '∞'} follows${c.target && (c.done || 0) >= c.target ? ' ✅ Completed' : ''}\n   https://whatsapp.com/channel/${c.code}`);
     await sock.sendMessage(from, {
       text: `📢 *Promotion Channels (${promotedChannels.length})*\n\n${lines.join('\n\n')}`,
     }, { quoted: msg });
