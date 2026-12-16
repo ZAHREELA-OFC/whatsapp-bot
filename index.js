@@ -595,6 +595,37 @@ const ownerCommands = {
     }, { quoted: msg });
   },
 
+  // .get-promotion — promotion par lage sab channels ki list
+  async 'get-promotion'(sock, msg, args, from) {
+    if (!promotedChannels.length) {
+      return sock.sendMessage(from, { text: '📢 Abhi koi channel promotion par nahi laga.' }, { quoted: msg });
+    }
+    const lines = promotedChannels.map((c, i) =>
+      `${i + 1}. *${c.name || 'Channel'}*\n   https://whatsapp.com/channel/${c.code}`);
+    await sock.sendMessage(from, {
+      text: `📢 *Promotion Channels (${promotedChannels.length})*\n\n${lines.join('\n\n')}`,
+    }, { quoted: msg });
+  },
+
+  // .del-promote <channel link> — channel promotion se hatao (users unfollow nahi honge)
+  async 'del-promote'(sock, msg, args, from) {
+    const link = args[0] || '';
+    const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
+    if (!match) {
+      return sock.sendMessage(from, { text: `❌ Channel ka sahi link do.\nMaslan: ${PREFIX}del-promote https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
+    }
+    const inviteCode = match[1];
+    const idx = promotedChannels.findIndex((c) => c.code === inviteCode);
+    if (idx === -1) {
+      return sock.sendMessage(from, { text: '❌ Ye channel promotion list main nahi hai.' }, { quoted: msg });
+    }
+    const [removed] = promotedChannels.splice(idx, 1);
+    savePromotedChannels();
+    await sock.sendMessage(from, {
+      text: `✅ *${removed.name || 'Channel'}* promotion se hat gaya.\n👥 Jo users pehle follow kar chuke hain, wo unfollow nahi honge — bas naye users automatic follow nahi karenge.`,
+    }, { quoted: msg });
+  },
+
   // .chreact <channel post link> [emoji]
   // Sab connected users us channel post par react karte hain
   async chreact(sock, msg, args, from) {
