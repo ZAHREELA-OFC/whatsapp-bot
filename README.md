@@ -1,79 +1,152 @@
-# WhatsApp Pair Bot (Baileys)
+<div align="center">
 
-Multi-user WhatsApp bot with a public pairing dashboard. Anyone opens the
-dashboard, enters their number, gets a pairing code, and links their own
-WhatsApp. Each number runs as its own session.
+# 🤖 WhatsApp Pair Bot
 
-## Commands (prefix `.`)
-- `.menu` — command list
-- `.ping` — speed check
-- `.alive` — bot status
-- `.time` — Pakistan time
-- `.owner` — owner info
+### Multi-User WhatsApp Bot with Public Pairing Dashboard
 
-Group commands (bot must be group admin; only group admins / bot owner can run them):
-- `.tagall` — tag all members
-- `.hidetag <text>` — hidden tag all members
-- `.kick @user` — remove member (tag or reply)
-- `.add 92300xxxxxxx` — add member by number
-- `.promote @user` / `.demote @user` — make/remove admin
-- `.antilink on/off` — auto-delete link messages from non-admins
+*Apna number pair karo, bot apne WhatsApp par lagao — koi setup nahi, sirf ek code.*
 
-Downloader / sticker / AI:
-- `.yt <link ya naam>` — YouTube video download
-- `.yta <link ya naam>` — YouTube audio (MP3)
-- `.tiktok <link>` — TikTok video bina watermark
-- `.sticker` — photo par reply karke sticker banao
-- `.ai <sawal>` — ChatGPT jawab (OPENAI_API_KEY zaroori hai)
+[![Node.js](https://img.shields.io/badge/Node.js-18%2B-339933?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
+[![Baileys](https://img.shields.io/badge/Baileys-WhatsApp%20MD-25D366?style=for-the-badge&logo=whatsapp&logoColor=white)](https://github.com/WhiskeySockets/Baileys)
+[![Heroku](https://img.shields.io/badge/Deploy-Heroku-430098?style=for-the-badge&logo=heroku&logoColor=white)](https://heroku.com)
+[![License](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](#license)
 
-Downloader limit: 15MB / 15 minute se bari file WhatsApp par nahi jati,
-bot khud bata deta hai.
+</div>
 
-Add more functions in `index.js` inside the `commands` object.
+---
 
-## Run locally
-```
+## ✨ Features
+
+- 🌐 **Public Pairing Dashboard** — koi bhi apna number likhe, pairing code le, aur bot apne WhatsApp par laga le
+- 👥 **Multi-User** — har number ki alag session, sab ke bot ek saath chalte hain
+- 🔄 **Auto Reconnect** — connection drop ho to khud wapis jud jata hai
+- 🧠 **AI Chat** — ChatGPT se sawal-jawab (`.ai`)
+- ⬇️ **Downloader** — YouTube video/audio aur TikTok bina watermark
+- 🎨 **Sticker Maker** — photo se sticker ek command main
+- 👑 **Group Management** — tagall, kick/add, promote/demote, antilink protection
+
+---
+
+## 🚀 Deploy on Heroku
+
+[![Deploy to Heroku](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/ZAHREELA-OFC/whatsapp-bot)
+
+**Ya manually:**
+
+1. [Heroku](https://heroku.com) par login karo → **New** → **Create new app**
+2. **Deploy** tab → **GitHub** connect karo → `whatsapp-bot` repo select karo
+3. **Deploy Branch** dabao — config vars deploy ke waqt khud maang lega
+4. App kholo, apna number likho, pairing code lo ✅
+
+> ⚠️ Heroku ka free plan ab nahi raha. Sab se sasta **Eco dyno (~$5/month)** hai,
+> jis par takreeban **10–30 numbers** araam se chalte hain.
+
+---
+
+## 📱 Pair Kaise Karein
+
+1. Dashboard kholo, apna WhatsApp number country code ke sath likho (maslan `923001234567`)
+2. **Pairing Code Lo** dabao — 8-digit code milega
+3. WhatsApp → **Settings** → **Linked Devices** → **Link a Device**
+4. **Link with phone number instead** → code likho
+5. Bot connect ho jayega — `.menu` likh kar check karo 🎉
+
+---
+
+## 📜 Commands
+
+### General
+| Command | Kaam |
+|---|---|
+| `.menu` | Command list |
+| `.ping` | Bot speed check |
+| `.alive` | Bot online hai ya nahi |
+| `.time` | Pakistan time |
+| `.owner` | Owner info |
+
+### Group (Admin Only)
+| Command | Kaam |
+|---|---|
+| `.tagall` | Sab members ko tag |
+| `.hidetag <text>` | Chhupa tag sab ko |
+| `.kick @user` | Member nikalo |
+| `.add 92300xxxxxxx` | Member add karo |
+| `.promote @user` | Admin banao |
+| `.demote @user` | Admin hatao |
+| `.antilink on/off` | Link protection |
+
+> Group commands ke liye **bot ka group admin hona zaroori hai.**
+
+### Downloader & Media
+| Command | Kaam |
+|---|---|
+| `.yt <link ya naam>` | YouTube video download |
+| `.yta <link ya naam>` | YouTube audio (MP3) |
+| `.tiktok <link>` | TikTok video bina watermark |
+| `.sticker` | Photo par reply karke sticker banao |
+
+> Limit: 15MB / 15 minute se bari file WhatsApp par nahi jati.
+
+### AI
+| Command | Kaam |
+|---|---|
+| `.ai <sawal>` | ChatGPT se poochho |
+
+---
+
+## ⚙️ Config Vars
+
+| Variable | Zaroori | Default | Matlab |
+|---|---|---|---|
+| `BOT_NAME` | Nahi | `Froza Bot` | Bot ka naam |
+| `OWNER_NAME` | Nahi | `Abdullah` | Owner ka naam |
+| `PREFIX` | Nahi | `.` | Command prefix |
+| `OPENAI_API_KEY` | AI ke liye | — | [platform.openai.com](https://platform.openai.com) se API key |
+| `OPENAI_MODEL` | Nahi | `gpt-4o-mini` | ChatGPT model |
+
+---
+
+## 💻 Run Locally
+
+```bash
+git clone https://github.com/ZAHREELA-OFC/whatsapp-bot.git
+cd whatsapp-bot
 npm install
 npm start
 ```
-Open http://localhost:3000
 
-## Deploy on Heroku
-Heroku has no free dynos anymore; the cheapest is the Eco dyno (~$5/month).
+Phir browser main kholo: **http://localhost:3000**
 
-Repo pehle se GitHub par hai (private): `ZAHREELA-OFC/whatsapp-bot`.
-Heroku ko seedha GitHub se connect karo, CLI ki zaroorat nahi:
+---
 
-1. heroku.com par account banao / login karo (card lagega, Eco dyno paid hai).
-2. Dashboard → **New → Create new app** → app ka naam rakho (maslan
-   `zahreela-whatsapp-bot`) → Create app.
-3. App khulne par **Deploy** tab → Deployment method main **GitHub** chuno →
-   Connect to GitHub → `whatsapp-bot` repo search karke **Connect** dabao.
-4. Neeche **Manual deploy** main branch `main` chuno → **Deploy Branch**.
-   (Chaho to **Enable Automatic Deploys** bhi on kar do — phir GitHub par
-   har push khud Heroku par deploy ho jayega.)
-5. Deploy ho jaye to **Resources** tab main `web` dyno ON confirm karo aur
-   Eco dyno select karo.
-6. **Settings → Config Vars** main neeche wale vars lagao (khaas kar
-   `OPENAI_API_KEY`, warna `.ai` command nahi chalegi).
-7. **Open app** dabao — jo page khulega wahi public pairing dashboard hai.
-   Us ka link jis ko doge, wo apna number pair kar sakega.
+## ⚠️ Zaroori Baatein
 
-Optional config vars (Heroku → Settings → Config Vars):
-- `BOT_NAME` — bot ka naam
-- `OWNER_NAME` — owner ka naam
-- `PREFIX` — command prefix (default `.`)
-- `OPENAI_API_KEY` — ChatGPT (`.ai` command) ke liye zaroori hai.
-  platform.openai.com se API key banao (paid hai, gpt-4o-mini boht sasta hai).
-- `OPENAI_MODEL` — default `gpt-4o-mini`
+- **Sessions:** Pairing sessions `sessions/` folder main save hoti hain. Heroku ka
+  filesystem temporary hai — dyno restart par users ko dobara pair karna par sakta hai.
+  Permanent hal ke liye MongoDB Atlas (free) main auth state save karein.
+- **Ban Risk:** Ye official WhatsApp API nahi hai. Spam ya zyada tez messaging par
+  number ban ho sakta hai. Har user apne risk par pair kare.
+- **Capacity:** Ek chhote dyno par "unlimited" users mumkin nahi — zyada users
+  ke liye bara dyno lein.
 
-## Zaroori baatein (limits)
-- **Sessions:** Pairing sessions `sessions/` folder main save hoti hain.
-  Heroku ka filesystem temporary hai — dyno restart par sessions ur sakti
-  hain aur users ko dobara pair karna parega. Permanent rakhne ke liye
-  MongoDB Atlas (free) ya Heroku Postgres main auth state save karna hoga.
-- **Kitne user:** Eco dyno (512MB RAM) par takreeban 10–30 numbers araam se
-  chalte hain. Zyada users ke liye bara dyno lena hoga — "unlimited" ek
-  chhote dyno par mumkin nahi.
-- **Ban risk:** Ye official API nahi hai. Spam ya zyada tez messaging par
-  WhatsApp number ban kar sakta hai. Har user apne risk par pair kare.
+---
+
+## 🛠️ Tech Stack
+
+- **Node.js** + **Express** — dashboard server
+- **Baileys** — WhatsApp multi-device protocol
+- **play-dl** — YouTube downloader
+- **sharp** — sticker maker
+- **OpenAI API** — AI chat
+
+---
+
+## 📄 License
+
+MIT — free to use, modify, and share.
+
+<div align="center">
+
+**Made with ❤️ by Abdullah**
+
+</div>
