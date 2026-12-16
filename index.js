@@ -29,6 +29,7 @@ const MAX_DOWNLOAD_MB = 15;
 
 const PORT = process.env.PORT || 3000;
 const BOT_NAME = 'ZAHREELA-MD'; // fixed name, changeable nahi hai
+const OWNER_NUMBER = '923212321750'; // sirf ye number owner commands use kar sakta hai
 const LOGO_PATH = path.join(__dirname, 'assets', 'logo.jpg');
 const START_TIME = Date.now();
 
@@ -139,7 +140,7 @@ async function startSession(number) {
 // ---------------- Commands ----------------
 // Add your own functions here. Each command receives (sock, msg, args, from).
 
-function menuText() {
+function menuText(showOwner = false) {
   const p = PREFIX;
   return (
     `╭─「 🤖 *${BOT_NAME}* 」─╮\n` +
@@ -172,7 +173,12 @@ function menuText() {
     `╰─────────────────╯\n\n` +
     `╭─「 🧠 *AI* 」─╮\n` +
     `│ ➤ ${p}ai <sawal>\n` +
-    `╰─────────────────╯`
+    `╰─────────────────╯` +
+    (showOwner && Object.keys(ownerCommands).length
+      ? `\n\n╭─「 🔐 *OWNER ONLY* 」─╮\n` +
+        Object.keys(ownerCommands).map((c) => `│ ➤ ${p}${c}`).join('\n') +
+        `\n╰─────────────────╯`
+      : '')
   );
 }
 
@@ -234,13 +240,15 @@ function targetJids(msg, args) {
 }
 
 const commands = {
-  async menu(sock, msg, args, from) {
+  async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
+    // Owner section sirf owner ko dikhta hai
+    const text = menuText(!!ctx?.isOwner);
     try {
       const logo = fs.readFileSync(LOGO_PATH);
-      await sock.sendMessage(from, { image: logo, caption: menuText() }, { quoted: msg });
+      await sock.sendMessage(from, { image: logo, caption: text }, { quoted: msg });
     } catch (e) {
-      await sock.sendMessage(from, { text: menuText() }, { quoted: msg });
+      await sock.sendMessage(from, { text }, { quoted: msg });
     }
   },
   async ping(sock, msg, args, from) {
@@ -528,6 +536,20 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
   }
 }
 
+// ---------------- Owner-only commands ----------------
+// Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
+// dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
+const ownerCommands = {
+  // Owner functions yahan add hongay
+};
+
+function isOwnerMessage(number, msg) {
+  const senderNum = msg.key.fromMe
+    ? number
+    : String(senderJid(msg) || '').split('@')[0].split(':')[0];
+  return senderNum === OWNER_NUMBER;
+}
+
 async function handleMessage(number, sock, msg) {
   if (!msg.message) return;
   const from = msg.key.remoteJid;
@@ -566,8 +588,14 @@ async function handleMessage(number, sock, msg) {
 
   const [rawCmd, ...args] = trimmed.slice(PREFIX.length).split(/\s+/);
   const cmd = (rawCmd || '').toLowerCase();
+  const ctx = { number, isOwner: isOwnerMessage(number, msg) };
+  if (ownerCommands[cmd]) {
+    if (!ctx.isOwner) return; // owner command hai — baqion ko kuch show nahi hoga
+    await ownerCommands[cmd](sock, msg, args, from, ctx);
+    return;
+  }
   const handler = commands[cmd];
-  if (handler) await handler(sock, msg, args, from);
+  if (handler) await handler(sock, msg, args, from, ctx);
 }
 
 // ---------------- Web dashboard ----------------
