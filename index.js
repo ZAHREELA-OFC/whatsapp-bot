@@ -16,6 +16,12 @@ const {
 const playdl = require('play-dl');
 const sharp = require('sharp');
 const webpmux = require('node-webpmux');
+const { HttpsProxyAgent } = require('https-proxy-agent');
+
+// Kuch hosts (proxy wale) par WhatsApp websocket direct nahi judta —
+// agar environment main proxy hai to usi se connect karo
+const PROXY_URL = process.env.https_proxy || process.env.HTTPS_PROXY || '';
+const proxyAgent = PROXY_URL ? new HttpsProxyAgent(PROXY_URL) : undefined;
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -54,6 +60,8 @@ async function startSession(number) {
     printQRInTerminal: false,
     logger: pino({ level: 'silent' }),
     browser: ['Ubuntu', 'Chrome', '20.0.04'],
+    agent: proxyAgent,
+    fetchAgent: proxyAgent,
   });
 
   const entry = { sock, status: 'connecting', pairingCode: null };
