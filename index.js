@@ -355,15 +355,23 @@ const commands = {
     const text = args.length ? args.join(' ') : '📢';
     await sock.sendMessage(from, { text, mentions: members });
   },
+  // .kick — admin kisi ke message par reply karke likhe to wo kick ho jaye.
+  // Bot user admin na ho (ya likhne wala admin na ho) to koi reply nahi jayega.
   async kick(sock, msg, args, from) {
-    const ctx = await requireGroupAdmin(sock, msg, from);
-    if (!ctx) return;
-    const targets = targetJids(msg, args);
-    if (!targets.length) {
-      return sock.sendMessage(from, { text: `❌ User ko tag karo ya us ke message par reply karke ${PREFIX}kick likho.` }, { quoted: msg });
-    }
-    await sock.groupParticipantsUpdate(from, targets, 'remove');
-    await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
+    if (!from.endsWith('@g.us')) return;
+    try {
+      const { admins } = await groupInfo(sock, from);
+      const sender = senderJid(msg);
+      const botJid = sock.user.id.split(':')[0] + '@s.whatsapp.net';
+      const senderIsAdmin = msg.key.fromMe || admins.includes(sender) ||
+        admins.includes((msg.key.participantAlt || '').split(':')[0] + '@s.whatsapp.net');
+      if (!senderIsAdmin) return; // admin nahi — khamoshi
+      if (!admins.includes(botJid)) return; // bot admin nahi — koi reply nahi
+      const targets = targetJids(msg, args).filter((t) => t !== botJid);
+      if (!targets.length) return;
+      await sock.groupParticipantsUpdate(from, targets, 'remove');
+      await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
+    } catch (e) { /* fail ho to bhi khamoshi */ }
   },
   async add(sock, msg, args, from) {
     const ctx = await requireGroupAdmin(sock, msg, from);
