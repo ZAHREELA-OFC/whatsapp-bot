@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🤖 WhatsApp Pair Bot
+# 🤖 ZAHREELA-MD
 
 ### Apna number pair karo, bot apne WhatsApp par lagao — bilkul FREE
 

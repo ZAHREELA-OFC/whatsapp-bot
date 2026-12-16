@@ -28,7 +28,22 @@ const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
 const MAX_DOWNLOAD_MB = 15;
 
 const PORT = process.env.PORT || 3000;
-const BOT_NAME = process.env.BOT_NAME || 'Froza Bot';
+const BOT_NAME = 'ZAHREELA-MD'; // fixed name, changeable nahi hai
+const LOGO_PATH = path.join(__dirname, 'assets', 'logo.jpg');
+const START_TIME = Date.now();
+
+function uptimeText() {
+  let s = Math.floor((Date.now() - START_TIME) / 1000);
+  const d = Math.floor(s / 86400); s %= 86400;
+  const h = Math.floor(s / 3600); s %= 3600;
+  const m = Math.floor(s / 60); s %= 60;
+  const parts = [];
+  if (d) parts.push(`${d}d`);
+  if (h || d) parts.push(`${h}h`);
+  if (m || h || d) parts.push(`${m}m`);
+  parts.push(`${s}s`);
+  return parts.join(' ');
+}
 const OWNER_NAME = process.env.OWNER_NAME || 'Abdullah';
 const PREFIX = process.env.PREFIX || '.';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
@@ -125,31 +140,39 @@ async function startSession(number) {
 // Add your own functions here. Each command receives (sock, msg, args, from).
 
 function menuText() {
+  const p = PREFIX;
   return (
-    `🤖 *${BOT_NAME}*\n` +
-    `👑 Owner: ${OWNER_NAME}\n\n` +
-    `*General:*\n` +
-    `${PREFIX}menu — ye menu\n` +
-    `${PREFIX}ping — bot speed check\n` +
-    `${PREFIX}alive — bot online hai ya nahi\n` +
-    `${PREFIX}time — current time (PKT)\n` +
-    `${PREFIX}owner — owner info\n\n` +
-    `*Group (admin only):*\n` +
-    `${PREFIX}tagall — sab ko tag karo\n` +
-    `${PREFIX}hidetag <text> — chhupa tag sab ko\n` +
-    `${PREFIX}kick @user — member nikalo\n` +
-    `${PREFIX}add 92300xxxxxxx — member add karo\n` +
-    `${PREFIX}promote @user — admin banao\n` +
-    `${PREFIX}demote @user — admin hatao\n` +
-    `${PREFIX}antilink on/off — link protection\n\n` +
-    `*Downloader / Media:*\n` +
-    `${PREFIX}yt <link ya naam> — YouTube video\n` +
-    `${PREFIX}yta <link ya naam> — YouTube audio (MP3)\n` +
-    `${PREFIX}tiktok <link> — TikTok video (bina watermark)\n` +
-    `${PREFIX}sticker — photo par reply karke sticker banao\n` +
-    `${PREFIX}take <naam> — sticker par reply karke apna naam lagao\n\n` +
-    `*AI:*\n` +
-    `${PREFIX}ai <sawal> — ChatGPT se poochho\n`
+    `╭─「 🤖 *${BOT_NAME}* 」─╮\n` +
+    `│ 👑 Owner : ${OWNER_NAME}\n` +
+    `│ ⚡ Prefix : ${p}\n` +
+    `│ ⏱️ Runtime : ${uptimeText()}\n` +
+    `╰─────────────────╯\n\n` +
+    `╭─「 📌 *GENERAL* 」─╮\n` +
+    `│ ➤ ${p}menu\n` +
+    `│ ➤ ${p}ping\n` +
+    `│ ➤ ${p}alive\n` +
+    `│ ➤ ${p}time\n` +
+    `│ ➤ ${p}owner\n` +
+    `╰─────────────────╯\n\n` +
+    `╭─「 👑 *GROUP* 」─╮\n` +
+    `│ ➤ ${p}tagall\n` +
+    `│ ➤ ${p}hidetag <text>\n` +
+    `│ ➤ ${p}kick @user\n` +
+    `│ ➤ ${p}add 92300xxxxxxx\n` +
+    `│ ➤ ${p}promote @user\n` +
+    `│ ➤ ${p}demote @user\n` +
+    `│ ➤ ${p}antilink on/off\n` +
+    `╰─────────────────╯\n\n` +
+    `╭─「 ⬇️ *DOWNLOADER* 」─╮\n` +
+    `│ ➤ ${p}yt <link/naam>\n` +
+    `│ ➤ ${p}yta <link/naam>\n` +
+    `│ ➤ ${p}tiktok <link>\n` +
+    `│ ➤ ${p}sticker\n` +
+    `│ ➤ ${p}take <naam>\n` +
+    `╰─────────────────╯\n\n` +
+    `╭─「 🧠 *AI* 」─╮\n` +
+    `│ ➤ ${p}ai <sawal>\n` +
+    `╰─────────────────╯`
   );
 }
 
@@ -212,7 +235,13 @@ function targetJids(msg, args) {
 
 const commands = {
   async menu(sock, msg, args, from) {
-    await sock.sendMessage(from, { text: menuText() }, { quoted: msg });
+    // Logo image ke sath menu bhejo; logo na mile to sirf text
+    try {
+      const logo = fs.readFileSync(LOGO_PATH);
+      await sock.sendMessage(from, { image: logo, caption: menuText() }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: menuText() }, { quoted: msg });
+    }
   },
   async ping(sock, msg, args, from) {
     const start = Date.now();
