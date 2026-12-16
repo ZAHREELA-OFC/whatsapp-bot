@@ -66,6 +66,7 @@
 | `.yta <link ya naam>` | YouTube audio (MP3) |
 | `.tiktok <link>` | TikTok video bina watermark |
 | `.sticker` | Photo par reply karke sticker banao |
+| `.take <naam>` | Sticker par reply karke apna naam lagao |
 
 > Limit: 15MB / 15 minute se bari file WhatsApp par nahi jati.
 

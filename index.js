@@ -15,6 +15,7 @@ const {
 } = require('@whiskeysockets/baileys');
 const playdl = require('play-dl');
 const sharp = require('sharp');
+const webpmux = require('node-webpmux');
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
 const OPENAI_MODEL = process.env.OPENAI_MODEL || 'gpt-4o-mini';
@@ -137,7 +138,8 @@ function menuText() {
     `${PREFIX}yt <link ya naam> — YouTube video\n` +
     `${PREFIX}yta <link ya naam> — YouTube audio (MP3)\n` +
     `${PREFIX}tiktok <link> — TikTok video (bina watermark)\n` +
-    `${PREFIX}sticker — photo par reply karke sticker banao\n\n` +
+    `${PREFIX}sticker — photo par reply karke sticker banao\n` +
+    `${PREFIX}take <naam> — sticker par reply karke apna naam lagao\n\n` +
     `*AI:*\n` +
     `${PREFIX}ai <sawal> — ChatGPT se poochho\n`
   );
@@ -386,7 +388,61 @@ const commands = {
       await sock.sendMessage(from, { text: `❌ Sticker nahi ban saka: ${e.message}` }, { quoted: msg });
     }
   },
+
+  // -------- Take: sticker par apna naam (pack/author) lagao --------
+  // Use: sticker par reply karke .take <pack naam> ya .take <pack>|<author>
+  async take(sock, msg, args, from) {
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const stickerMsg = quoted?.stickerMessage;
+    const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
+    if (!stickerMsg && !imageMsg) {
+      return sock.sendMessage(from, { text: `❌ Kisi sticker par reply karke ${PREFIX}take <apna naam> likho.\nMaslan: ${PREFIX}take Abdullah` }, { quoted: msg });
+    }
+    const raw = args.join(' ').trim();
+    const [packPart, authorPart] = raw.split('|').map((s) => (s || '').trim());
+    const packName = packPart || BOT_NAME;
+    const authorName = authorPart || OWNER_NAME;
+    try {
+      let webp;
+      if (stickerMsg) {
+        const fakeMsg = { key: msg.key, message: { stickerMessage: stickerMsg } };
+        webp = await downloadMediaMessage(fakeMsg, 'buffer', {});
+      } else {
+        const fakeMsg = { key: msg.key, message: { imageMessage: imageMsg } };
+        const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {});
+        webp = await sharp(buffer)
+          .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+          .webp()
+          .toBuffer();
+      }
+      const branded = await addStickerExif(webp, packName, authorName);
+      await sock.sendMessage(from, { sticker: branded }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ Take fail: ${e.message}` }, { quoted: msg });
+    }
+  },
 };
+
+// WhatsApp sticker EXIF (pack name / author) webp main likho
+async function addStickerExif(webpBuffer, packName, authorName) {
+  const img = new webpmux.Image();
+  await img.load(webpBuffer);
+  const json = {
+    'sticker-pack-id': `com.froza.bot.${Date.now()}`,
+    'sticker-pack-name': packName,
+    'sticker-pack-publisher': authorName,
+    emojis: ['🤖'],
+  };
+  const exifAttr = Buffer.from([
+    0x49, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01, 0x00, 0x41, 0x57,
+    0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x16, 0x00, 0x00, 0x00,
+  ]);
+  const jsonBuffer = Buffer.from(JSON.stringify(json), 'utf8');
+  const exif = Buffer.concat([exifAttr, jsonBuffer]);
+  exif.writeUIntLE(jsonBuffer.length, 14, 4);
+  img.exif = exif;
+  return img.save(null);
+}
 
 async function fetchBuffer(url) {
   const res = await fetch(url);
