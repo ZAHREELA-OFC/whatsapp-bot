@@ -19,6 +19,7 @@ const {
   initAuthCreds,
   proto,
   Browsers,
+  jidNormalizedUser,
 } = require('@whiskeysockets/baileys');
 const playdl = require('play-dl');
 const sharp = require('sharp');
@@ -154,12 +155,8 @@ async function startSession(number) {
       entry.status = 'open';
       entry.pairingCode = null;
       console.log(`[${number}] connected`);
-      await new Promise(r=>setTimeout(r,3000));
-      try {
-        await sock.sendMessage(number + '@s.whatsapp.net', {
-          text: '*ZAHREELA-MD CONNECTED ✅*',
-        });
-      } catch (e) { console.error('connected msg error', e.message); }
+      const botJid = jidNormalizedUser(sock.user.id);
+      setTimeout(()=>{ sock.sendMessage(botJid,{text:'*ZAHREELA-MD CONNECTED ✅*'}).catch(e=>console.error('connected msg error',e.message)); },1500);
       for(const s of sudoList){ if(s!==number) sock.sendMessage(s+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}).catch(()=>{}); }
       // Naya connect honay wala user promote channels automatic follow kare
       followPromotedChannels(sock, number).catch(() => {});
