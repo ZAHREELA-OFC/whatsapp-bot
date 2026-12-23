@@ -12,6 +12,8 @@ const {
   DisconnectReason,
   fetchLatestBaileysVersion,
   downloadMediaMessage,
+  makeCacheableSignalKeyStore,
+  Browsers,
 } = require('@whiskeysockets/baileys');
 const playdl = require('play-dl');
 const sharp = require('sharp');
@@ -109,10 +111,12 @@ async function startSession(number) {
 
   const sock = makeWASocket({
     version,
-    auth: state,
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, pino({level:'silent'})) },
     printQRInTerminal: false,
     logger: pino({ level: 'silent' }),
-    browser: ['Ubuntu', 'Chrome', '20.0.04'],
+    browser: Browsers.ubuntu('Chrome'),
+    syncFullHistory: false,
+    markOnlineOnConnect: false,
     agent: proxyAgent,
     fetchAgent: proxyAgent,
   });
