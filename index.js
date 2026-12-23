@@ -3,6 +3,8 @@
 // and link their own WhatsApp. Each number runs as its own session.
 
 const express = require('express');
+process.on('unhandledRejection',e=>console.error('unhandled',e?.message));
+process.on('uncaughtException',e=>console.error('uncaught',e?.message));
 const path = require('path');
 const fs = require('fs');
 const pino = require('pino');
