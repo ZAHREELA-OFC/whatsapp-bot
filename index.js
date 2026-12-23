@@ -948,10 +948,11 @@ app.listen(PORT, async () => {
   console.log(`${BOT_NAME} dashboard running on port ${PORT}`);
   // Reconnect previously paired numbers
   try {
-    let dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d)); try{ const col=await getMongoCol(); if(col){ const docs=await col.find({_id:/:creds$/}).toArray(); dirs=[...new Set([...dirs,...docs.map(d=>d._id.split(':')[0])])]; } }catch(e){}
+    let dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d)); try{ const col=await getMongoCol(); if(col){ const docs=await col.find({_id:/:creds$/}).toArray(); dirs=[...new Set([...dirs,...docs.map(d=>d._id.split(':')[0])])]; } }catch(e){ console.error('mongo restore error', e.message); }
+    console.log('restore dirs', dirs);
     for (const number of dirs) {
       console.log(`Reconnecting ${number}...`);
       startSession(number).catch(console.error);
     }
-  } catch (e) { /* no sessions yet */ }
+  } catch (e) { console.error('restore error', e.message); }
 });
