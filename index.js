@@ -878,7 +878,7 @@ async function handleMessage(number, sock, msg) {
   if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(PREFIX!=='' && trimmed.startsWith(PREFIX)) && !commands[firstWord] && !ownerCommands[firstWord]) {
     const isGroup = from.endsWith('@g.us');
     const mentioned = (msg.message.extendedTextMessage?.contextInfo?.mentionedJid||[]).some(j=>String(j).split('@')[0].split(':')[0]===number) || trimmed.includes('@'+number);
-    if (!isGroup || mentioned) {
+    if (true) {
       try { const ans = await chatbotReply(trimmed.replace('@'+number,'').trim(), from); await sock.sendMessage(from,{text:ans},{quoted:msg}); }
       catch(e){ console.error('chatbot error', e.message); await sock.sendMessage(from,{text:'Main *Mr Abdullah* ki trf se set kiya gya *AI MODEL* hoon Jo baqi kamo ma uski madad kr skta hoon lekin is bat ka jwab nahi de skta to apko *Mr Abdullah* k wapis any tk ka intzar krna hoga'},{quoted:msg}); }
       return;
