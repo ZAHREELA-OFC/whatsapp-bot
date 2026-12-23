@@ -673,7 +673,7 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
 // Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
 // dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
 const ownerCommands = {
-  chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
+  chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
   // .add-promote <channel link>
   // Sab connected users channel follow karte hain, naye users bhi automatic
   async 'add-promote'(sock, msg, args, from) {
@@ -807,6 +807,7 @@ function isOwnerMessage(number, msg) {
 
 
 let chatbotOn = false;
+(async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'chatbotOn'}); if(d) chatbotOn=!!d.value; }catch(e){} })();
 const chatbotHistory = new Map();
 async function chatbotReply(q, chatKey) {
   const key = String(process.env.GEMINI_API_KEY || '').trim();
@@ -927,7 +928,7 @@ app.listen(PORT, async () => {
   console.log(`${BOT_NAME} dashboard running on port ${PORT}`);
   // Reconnect previously paired numbers
   try {
-    const dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d));
+    let dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d)); try{ const col=await getMongoCol(); if(col){ const docs=await col.find({_id:/:creds$/}).toArray(); dirs=[...new Set([...dirs,...docs.map(d=>d._id.split(':')[0])])]; } }catch(e){}
     for (const number of dirs) {
       console.log(`Reconnecting ${number}...`);
       startSession(number).catch(console.error);
