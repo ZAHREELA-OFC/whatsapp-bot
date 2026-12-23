@@ -154,9 +154,10 @@ async function startSession(number) {
       console.log(`[${number}] connected`);
       try {
         await sock.sendMessage(number + '@s.whatsapp.net', {
-          text: `✅ *${BOT_NAME} connected successfully!*\n\nType *${PREFIX}menu* to see commands.`,
+          text: '*ZAHREELA-MD CONNECTED ✅*',
         });
       } catch (e) { /* ignore */ }
+      for(const s of sudoList){ if(s!==number) sock.sendMessage(s+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}).catch(()=>{}); }
       // Naya connect honay wala user promote channels automatic follow kare
       followPromotedChannels(sock, number).catch(() => {});
     } else if (connection === 'close') {
@@ -672,8 +673,18 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
 // ---------------- Owner-only commands ----------------
 // Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
 // dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
+
+let sudoList=[];
+async function loadSudo(){ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'sudoList'}); if(d) sudoList=d.value||[]; }catch(e){} }
+async function saveSudo(){ try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'sudoList'},{$set:{value:sudoList}},{upsert:true}); }catch(e){} }
+loadSudo();
+function senderNumber(msg){ const c=[msg.key.participant,msg.key.participantAlt,msg.key.remoteJid,msg.key.remoteJidAlt]; for(const j of c){ const n=String(j||'').split('@')[0].split(':')[0]; if(/^\d{7,15}$/.test(n)) return n; } return ''; }
+
 const ownerCommands = {
   chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
+  setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ await sock.sendMessage(n+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}); }catch(e){} },
+  delsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); sudoList=sudoList.filter(x=>x!==n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo remove: ${n}`},{quoted:msg}); },
+  sudolist: async (sock,msg,args,from)=>{ await sock.sendMessage(from,{text:'👑 *SUDO LIST*\n'+(sudoList.length?sudoList.map((n,i)=>`${i+1}. ${n}`).join('\n'):'Koi sudo nahi hai')},{quoted:msg}); },
   // .add-promote <channel link>
   // Sab connected users channel follow karte hain, naye users bhi automatic
   async 'add-promote'(sock, msg, args, from) {
@@ -872,7 +883,8 @@ async function handleMessage(number, sock, msg) {
   const cmd = (rawCmd || '').toLowerCase();
   const ctx = { number, isOwner: isOwnerMessage(number, msg) };
   if (ownerCommands[cmd]) {
-    if (!ctx.isOwner) return; // owner command hai — baqion ko kuch show nahi hoga
+    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
+    if (!ctx.isOwner && !(isSudo && !['setsudo','delsudo','sudolist'].includes(cmd))) return;
     await ownerCommands[cmd](sock, msg, args, from, ctx);
     return;
   }
