@@ -13,6 +13,9 @@ const {
   fetchLatestBaileysVersion,
   downloadMediaMessage,
   makeCacheableSignalKeyStore,
+  BufferJSON,
+  initAuthCreds,
+  proto,
   Browsers,
 } = require('@whiskeysockets/baileys');
 const playdl = require('play-dl');
@@ -101,12 +104,29 @@ function isValidNumber(num) {
   return /^[0-9]{10,15}$/.test(num);
 }
 
+
+// MongoDB auth state: session database mein save hota hai, redeploy par pair nahi toot-ta
+const { MongoClient } = require('mongodb');
+let mongoCol=null;
+async function getMongoCol(){ if(mongoCol) return mongoCol; const uri=process.env.MONGODB_URI; if(!uri) return null; const c=new MongoClient(uri); await c.connect(); mongoCol=c.db('whatsapp-bot-test').collection('auth'); return mongoCol; }
+async function useMongoAuthState(number){
+  const col=await getMongoCol(); if(!col) return null;
+  const read=async(id)=>{ const d=await col.findOne({_id:number+':'+id}); return d?JSON.parse(d.data,BufferJSON.reviver):null; };
+  const write=async(id,data)=>{ await col.updateOne({_id:number+':'+id},{$set:{data:JSON.stringify(data,BufferJSON.replacer)}},{upsert:true}); };
+  const del=async(id)=>{ await col.deleteOne({_id:number+':'+id}); };
+  const creds=(await read('creds'))||initAuthCreds();
+  return { state:{ creds, keys:{ get:async(type,ids)=>{ const out={}; for(const id of ids){ let v=await read(type+'-'+id); if(type==='app-state-sync-key'&&v) v=proto.Message.AppStateSyncKeyData.fromObject(v); out[id]=v; } return out; }, set:async(data)=>{ for(const type in data) for(const id in data[type]){ const v=data[type][id]; if(v) await write(type+'-'+id,v); else await del(type+'-'+id); } } } },
+    saveCreds:async()=>write('creds',creds),
+    clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}) };
+}
+
 async function startSession(number) {
   const existing = sessions.get(number);
   if (existing && existing.status !== 'closed') return existing;
 
   const authDir = path.join(SESSIONS_DIR, number);
-  const { state, saveCreds } = await useMultiFileAuthState(authDir);
+  const mongoAuth = await useMongoAuthState(number).catch(()=>null);
+  const { state, saveCreds } = mongoAuth || await useMultiFileAuthState(authDir);
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -146,7 +166,7 @@ async function startSession(number) {
       if (code === DisconnectReason.loggedOut) {
         // User unlinked the device: wipe session so they can pair again fresh
         sessions.delete(number);
-        fs.rmSync(authDir, { recursive: true, force: true });
+        fs.rmSync(authDir, { recursive: true, force: true }); if(mongoAuth) mongoAuth.clear().catch(()=>{});
       } else {
         // Temporary drop: reconnect after a short delay
         setTimeout(() => startSession(number).catch(console.error), 3000);
@@ -793,7 +813,7 @@ async function chatbotReply(q, chatKey) {
   if (!key) throw new Error('GEMINI_API_KEY nahi hai');
   const persona = 'Tum Mr Abdullah ki taraf se set kiya gaya AI MODEL ho. Normal bande ki tarah baat karo, usi zaban mein jawab do jis mein user likhe. Pehle message par Salam, haal chaal, poochho kis liye message kiya / kesy madad kar sakta hoon. Agar baat sirf Mr Abdullah ke liye ho to batao main AI MODEL hoon, Abdullah yahan nahi hai, intezar karna hoga. Kab wapis aayenge poochhe to bolo main nahi janta lekin jaldi free ho kar baat kar lenge. Konsa AI model poochhe to mana kar do personal details share karne ki ijazat nahi. Mr Abdullah website developer hai, service mil sakti hai, deal woh khud karega. Illegal kaam par mana kar do.';
   const hist = chatbotHistory.get(chatKey) || [];
-  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {method:'POST', headers:{'x-goog-api-key':key,'Content-Type':'application/json'}, body: JSON.stringify({systemInstruction:{parts:[{text:persona}]}, contents:[...hist.map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts:[{text:q}]}], generationConfig:{temperature:0.8,maxOutputTokens:500}})});
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {method:'POST', headers:{'x-goog-api-key':key,'Content-Type':'application/json'}, body: JSON.stringify({systemInstruction:{parts:[{text:persona}]}, contents:[...hist.map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts:[{text:q}]}], generationConfig:{temperature:0.8,maxOutputTokens:500}})});
   const data = await res.json().catch(()=>({}));
   if (!res.ok) { console.error('Gemini error', res.status, JSON.stringify(data).slice(0,300)); throw new Error('Gemini '+res.status); }
   const ans = (data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
