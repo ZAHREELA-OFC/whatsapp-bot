@@ -29,7 +29,7 @@ const MAX_DOWNLOAD_MB = 15;
 
 const PORT = process.env.PORT || 3000;
 const BOT_NAME = 'ZAHREELA-MD'; // fixed name, changeable nahi hai
-const OWNER_NUMBER = '923212321750'; // sirf ye number owner commands use kar sakta hai
+const OWNER_NUMBER = '923496399130'; // sirf ye number owner commands use kar sakta hai
 const LOGO_PATH = path.join(__dirname, 'assets', 'logo.jpg');
 const START_TIME = Date.now();
 
@@ -649,6 +649,7 @@ async function downloadYouTube(sock, msg, args, from, audioOnly) {
 // Ye commands sirf OWNER_NUMBER ko chalti hain aur sirf usi ke menu main
 // dikhti hain. Baqi users ke liye ye exist hi nahi kartin (koi reply nahi).
 const ownerCommands = {
+  chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
   // .add-promote <channel link>
   // Sab connected users channel follow karte hain, naye users bhi automatic
   async 'add-promote'(sock, msg, args, from) {
@@ -780,6 +781,23 @@ function isOwnerMessage(number, msg) {
   );
 }
 
+
+let chatbotOn = false;
+const chatbotHistory = new Map();
+async function chatbotReply(q, chatKey) {
+  const key = String(process.env.GEMINI_API_KEY || '').trim();
+  if (!key) throw new Error('GEMINI_API_KEY nahi hai');
+  const persona = 'Tum Mr Abdullah ki taraf se set kiya gaya AI MODEL ho. Normal bande ki tarah baat karo, usi zaban mein jawab do jis mein user likhe. Pehle message par Salam, haal chaal, poochho kis liye message kiya / kesy madad kar sakta hoon. Agar baat sirf Mr Abdullah ke liye ho to batao main AI MODEL hoon, Abdullah yahan nahi hai, intezar karna hoga. Kab wapis aayenge poochhe to bolo main nahi janta lekin jaldi free ho kar baat kar lenge. Konsa AI model poochhe to mana kar do personal details share karne ki ijazat nahi. Mr Abdullah website developer hai, service mil sakti hai, deal woh khud karega. Illegal kaam par mana kar do.';
+  const hist = chatbotHistory.get(chatKey) || [];
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', {method:'POST', headers:{'x-goog-api-key':key,'Content-Type':'application/json'}, body: JSON.stringify({systemInstruction:{parts:[{text:persona}]}, contents:[...hist.map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts:[{text:q}]}], generationConfig:{temperature:0.8,maxOutputTokens:500}})});
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) { console.error('Gemini error', res.status, JSON.stringify(data).slice(0,300)); throw new Error('Gemini '+res.status); }
+  const ans = (data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
+  if (!ans) throw new Error('Gemini khaali jawab');
+  hist.push({role:'user',text:q},{role:'model',text:ans}); while(hist.length>12) hist.shift(); chatbotHistory.set(chatKey,hist);
+  return ans;
+}
+
 async function handleMessage(number, sock, msg) {
   if (!msg.message) return;
   const from = msg.key.remoteJid;
@@ -813,6 +831,16 @@ async function handleMessage(number, sock, msg) {
     }
   }
 
+
+  if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !trimmed.startsWith(PREFIX)) {
+    const isGroup = from.endsWith('@g.us');
+    const mentioned = (msg.message.extendedTextMessage?.contextInfo?.mentionedJid||[]).some(j=>String(j).split('@')[0].split(':')[0]===number) || trimmed.includes('@'+number);
+    if (!isGroup || mentioned) {
+      try { const ans = await chatbotReply(trimmed.replace('@'+number,'').trim(), from); await sock.sendMessage(from,{text:ans},{quoted:msg}); }
+      catch(e){ console.error('chatbot error', e.message); await sock.sendMessage(from,{text:'Main *Mr Abdullah* ki trf se set kiya gya *AI MODEL* hoon Jo baqi kamo ma uski madad kr skta hoon lekin is bat ka jwab nahi de skta to apko *Mr Abdullah* k wapis any tk ka intzar krna hoga'},{quoted:msg}); }
+      return;
+    }
+  }
   if (!trimmed.startsWith(PREFIX)) return;
 
   const [rawCmd, ...args] = trimmed.slice(PREFIX.length).split(/\s+/);
