@@ -823,7 +823,7 @@ function isOwnerMessage(number, msg) {
 }
 
 
-let chatbotOn = false;
+let chatbotOn = true;
 (async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'chatbotOn'}); if(d) chatbotOn=!!d.value; }catch(e){} })();
 const chatbotHistory = new Map();
 async function chatbotReply(q, chatKey) {
