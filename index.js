@@ -874,6 +874,7 @@ async function handleMessage(number, sock, msg) {
   }
 
 
+  console.log('msg', number, from, msg.key.fromMe, trimmed.slice(0,50));
   const firstWord = trimmed.replace(/^\./,'').split(/\s+/)[0].toLowerCase();
   if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(PREFIX!=='' && trimmed.startsWith(PREFIX)) && !commands[firstWord] && !ownerCommands[firstWord]) {
     const isGroup = from.endsWith('@g.us');
