@@ -51,7 +51,7 @@ function uptimeText() {
   return parts.join(' ');
 }
 const OWNER_NAME = process.env.OWNER_NAME || 'Abdullah';
-const PREFIX = process.env.PREFIX || '.';
+let PREFIX = process.env.PREFIX || '.';
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
@@ -347,6 +347,10 @@ const commands = {
       await sock.sendMessage(from, { text }, { quoted: msg });
     }
   },
+
+  async join(sock,msg,args,from){ const link=args[0]||''; const m=link.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/); if(!m) return sock.sendMessage(from,{text:'❌ Group link do: .join <link>'},{quoted:msg}); try{ await sock.groupAcceptInvite(m[1]); await sock.sendMessage(from,{text:'✅ Group join ho gaya'},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Join fail: '+e.message},{quoted:msg}); } },
+  async left(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ await sock.groupLeave(from); }catch(e){ await sock.sendMessage(from,{text:'❌ Left fail: '+e.message},{quoted:msg}); } },
+  async invite(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ const code=await sock.groupInviteCode(from); await sock.sendMessage(from,{text:'🔗 https://chat.whatsapp.com/'+code},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Admin nahi hoon, link nahi mil sakta'},{quoted:msg}); } },
   async ping(sock, msg, args, from) {
     const start = Date.now();
     await sock.sendMessage(from, { text: '🏓 Pong!' }, { quoted: msg });
@@ -678,10 +682,12 @@ let sudoList=[];
 async function loadSudo(){ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'sudoList'}); if(d) sudoList=d.value||[]; }catch(e){} }
 async function saveSudo(){ try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'sudoList'},{$set:{value:sudoList}},{upsert:true}); }catch(e){} }
 loadSudo();
+(async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'prefix'}); if(d) PREFIX=d.value; }catch(e){} })();
 function senderNumber(msg){ const c=[msg.key.participant,msg.key.participantAlt,msg.key.remoteJid,msg.key.remoteJidAlt]; for(const j of c){ const n=String(j||'').split('@')[0].split(':')[0]; if(/^\d{7,15}$/.test(n)) return n; } return ''; }
 
 const ownerCommands = {
   chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
+  prefix: async (sock,msg,args,from)=>{ const a=(args[0]||'').toLowerCase(); if(a==='null'){ PREFIX=''; } else if(a==='reset'||a==='.'){ PREFIX='.'; } else if(a){ PREFIX=args[0]; } try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'prefix'},{$set:{value:PREFIX}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`✅ Prefix: ${PREFIX===''?'null (baghair prefix)':PREFIX}`},{quoted:msg}); },
   setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ await sock.sendMessage(n+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}); }catch(e){} },
   delsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); sudoList=sudoList.filter(x=>x!==n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo remove: ${n}`},{quoted:msg}); },
   sudolist: async (sock,msg,args,from)=>{ await sock.sendMessage(from,{text:'👑 *SUDO LIST*\n'+(sudoList.length?sudoList.map((n,i)=>`${i+1}. ${n}`).join('\n'):'Koi sudo nahi hai')},{quoted:msg}); },
@@ -868,7 +874,8 @@ async function handleMessage(number, sock, msg) {
   }
 
 
-  if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !trimmed.startsWith(PREFIX)) {
+  const firstWord = trimmed.replace(/^\./,'').split(/\s+/)[0].toLowerCase();
+  if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(PREFIX!=='' && trimmed.startsWith(PREFIX)) && !commands[firstWord] && !ownerCommands[firstWord]) {
     const isGroup = from.endsWith('@g.us');
     const mentioned = (msg.message.extendedTextMessage?.contextInfo?.mentionedJid||[]).some(j=>String(j).split('@')[0].split(':')[0]===number) || trimmed.includes('@'+number);
     if (!isGroup || mentioned) {
@@ -877,9 +884,10 @@ async function handleMessage(number, sock, msg) {
       return;
     }
   }
-  if (!trimmed.startsWith(PREFIX)) return;
-
-  const [rawCmd, ...args] = trimmed.slice(PREFIX.length).split(/\s+/);
+  const hasPrefix = PREFIX==='' ? true : trimmed.startsWith(PREFIX);
+  const body = PREFIX==='' ? trimmed.replace(/^\./,'') : (hasPrefix ? trimmed.slice(PREFIX.length) : '');
+  if(!body) return;
+  const [rawCmd, ...args] = body.split(/\s+/);
   const cmd = (rawCmd || '').toLowerCase();
   const ctx = { number, isOwner: isOwnerMessage(number, msg) };
   if (ownerCommands[cmd]) {
