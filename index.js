@@ -87,7 +87,7 @@ async function notifyOwner(text) {
   // Kisi bhi connected session se owner ko message bhejo
   const entry = [...sessions.values()].find((e) => e.status === 'open');
   if (!entry) return;
-  try { await entry.sock.sendMessage(OWNER_NUMBER + '@s.whatsapp.net', { text }); } catch (e) { /* ignore */ }
+  try { await sendToNumber(entry.sock, OWNER_NUMBER, text); } catch (e) { console.error('notifyOwner error', e.message); }
 }
 
 async function followPromotedChannels(sock, number) {
@@ -136,43 +136,62 @@ async function useMongoAuthState(number){
     clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}) };
 }
 
+async function sendToNumber(sock, number, text) {
+  const candidates = [];
+  try {
+    const res = await sock.onWhatsApp(number + '@s.whatsapp.net');
+    console.log('onWhatsApp', number, JSON.stringify(res));
+    const lid = res?.[0]?.lid;
+    if (lid) candidates.push(jidNormalizedUser(lid), lid);
+  } catch (e) { console.error('onWhatsApp error', number, e.message); }
+  candidates.push(number + '@s.whatsapp.net');
+  let lastErr = null;
+  for (const jid of [...new Set(candidates)]) {
+    try { await sock.sendMessage(jid, { text }); return jid; }
+    catch (e) { lastErr = e; console.error('sendToNumber error', number, jid, e.message); }
+  }
+  throw lastErr || new Error('send fail');
+}
+
 async function sendConnectedMsg(sock, number, entry) {
   const token = (entry.connectedMsgToken = (entry.connectedMsgToken || 0) + 1);
   const text = '*ZAHREELA-MD CONNECTED \u2705*';
   const selfJids = [...new Set([
+    sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null,
     sock.user?.id ? jidNormalizedUser(sock.user.id) : null,
     number + '@s.whatsapp.net',
-    sock.user?.id || null,
-    sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null,
     sock.user?.lid || null,
+    sock.user?.id || null,
   ].filter(Boolean))];
   console.log(`[${number}] connected msg try jids`, selfJids.join(','));
-  let sudoSent = false;
+  try { await loadSudo(); } catch (e) {}
+  console.log(`[${number}] connected msg sudo list`, sudoList.join(',') || '(khaali)');
+  const sudoDone = new Set();
+  let selfSent = false;
   const delays = [1500, 5000, 15000, 30000];
   for (let i = 0; i < delays.length; i++) {
     await new Promise((r) => setTimeout(r, i === 0 ? delays[0] : delays[i] - delays[i - 1]));
     if (entry.status !== 'open' || entry.connectedMsgToken !== token) return;
-    if (!sudoSent) {
-      sudoSent = true;
-      try { await loadSudo(); } catch (e) {}
-      console.log(`[${number}] connected msg sudo list`, sudoList.join(',') || '(khaali)');
-      for (const s of sudoList) {
-        if (s === number) continue;
-        try { await sock.sendMessage(s + '@s.whatsapp.net', { text }); console.log(`[${number}] connected msg sent to sudo`, s); }
-        catch (e) { console.error(`[${number}] connected msg sudo error`, s, e.message); }
+    for (const s of sudoList) {
+      if (s === number || sudoDone.has(s)) continue;
+      try { const jid = await sendToNumber(sock, s, text); sudoDone.add(s); console.log(`[${number}] connected msg sent to sudo`, s, 'via', jid); }
+      catch (e) { console.error(`[${number}] connected msg sudo error try ${i + 1}`, s, e.message); }
+    }
+    if (!selfSent) {
+      for (const jid of selfJids) {
+        try {
+          await sock.sendMessage(jid, { text });
+          console.log(`[${number}] connected msg sent to`, jid);
+          selfSent = true;
+          break;
+        } catch (e) {
+          console.error(`[${number}] connected msg error try ${i + 1}`, jid, e.message);
+        }
       }
     }
-    for (const jid of selfJids) {
-      try {
-        await sock.sendMessage(jid, { text });
-        console.log(`[${number}] connected msg sent to`, jid);
-        return;
-      } catch (e) {
-        console.error(`[${number}] connected msg error try ${i + 1}`, jid, e.message);
-      }
-    }
+    if (selfSent && sudoList.every((s) => s === number || sudoDone.has(s))) return;
   }
-  console.error(`[${number}] connected msg FAILED all tries`);
+  console.error(`[${number}] connected msg FAILED all tries selfSent=${selfSent} sudoDone=${[...sudoDone].join(',')}`);
 }
 
 async function startSession(number) {
@@ -758,7 +777,7 @@ function senderNumber(msg){ const c=[msg.key.participant,msg.key.participantAlt,
 
 const ownerCommands = {
   chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
-  setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ await sock.sendMessage(n+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}); }catch(e){} },
+  setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ const jid=await sendToNumber(sock,n,'*ZAHREELA-MD CONNECTED ✅*'); console.log('setsudo connected msg sent',n,'via',jid); }catch(e){ console.error('setsudo connected msg error',n,e.message); } },
   delsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); sudoList=sudoList.filter(x=>x!==n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo remove: ${n}`},{quoted:msg}); },
   sudolist: async (sock,msg,args,from)=>{ await sock.sendMessage(from,{text:'👑 *SUDO LIST*\n'+(sudoList.length?sudoList.map((n,i)=>`${i+1}. ${n}`).join('\n'):'Koi sudo nahi hai')},{quoted:msg}); },
   // .add-promote <channel link>
