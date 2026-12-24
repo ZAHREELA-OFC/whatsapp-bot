@@ -74,6 +74,8 @@ if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true }
 
 // number -> { sock, status: 'connecting'|'open'|'closed', pairingCode }
 const sessions = new Map();
+const msgStore = new Map();
+function storeMsg(msg){ try{ if(!msg?.key?.id||!msg?.message) return; msgStore.set(msg.key.remoteJid+':'+msg.key.id, msg.message); if(msgStore.size>1000){ const k=msgStore.keys().next().value; msgStore.delete(k);} }catch(e){} }
 
 // Promote channels: owner .add-promote se add karta hai, har connected aur
 // naya connect honay wala user automatic follow kar leta hai
@@ -133,7 +135,8 @@ async function useMongoAuthState(number){
   const creds=(await read('creds'))||initAuthCreds();
   return { state:{ creds, keys:{ get:async(type,ids)=>{ const out={}; for(const id of ids){ let v=await read(type+'-'+id); if(type==='app-state-sync-key'&&v) v=proto.Message.AppStateSyncKeyData.fromObject(v); out[id]=v; } return out; }, set:async(data)=>{ for(const type in data) for(const id in data[type]){ const v=data[type][id]; if(v) await write(type+'-'+id,v); else await del(type+'-'+id); } } } },
     saveCreds:async()=>write('creds',creds),
-    clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}) };
+    clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}),
+    resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV2'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV2'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
 }
 
 async function sendToNumber(sock, number, text) {
@@ -189,6 +192,7 @@ async function startSession(number) {
   const authDir = path.join(SESSIONS_DIR, number);
   const mongoAuth = await useMongoAuthState(number).catch(()=>null);
   const { state, saveCreds } = mongoAuth || await useMultiFileAuthState(authDir);
+  if(mongoAuth?.resetBadSessions){ try{ const n=await mongoAuth.resetBadSessions(); if(n) console.log(`[${number}] bad signal sessions cleared`,n); }catch(e){ console.error('session reset error',e.message);} }
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -199,6 +203,7 @@ async function startSession(number) {
     browser: Browsers.ubuntu('Chrome'),
     syncFullHistory: false,
     markOnlineOnConnect: false,
+    getMessage: async (key) => msgStore.get(key.remoteJid+':'+key.id) || undefined,
     agent: proxyAgent,
     fetchAgent: proxyAgent,
   });
@@ -234,6 +239,7 @@ async function startSession(number) {
 
   sock.ev.on('messages.upsert', async ({ messages }) => {
     for (const msg of messages) {
+      storeMsg(msg);
       try {
         await handleMessage(number, sock, msg);
       } catch (e) {
