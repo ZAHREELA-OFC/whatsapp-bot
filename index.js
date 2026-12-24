@@ -156,6 +156,7 @@ async function sendToNumber(sock, number, text) {
 async function sendConnectedMsg(sock, number, entry) {
   const token = (entry.connectedMsgToken = (entry.connectedMsgToken || 0) + 1);
   const text = '*ZAHREELA-MD CONNECTED \u2705*';
+  // CONNECTED msg sirf paired chat mein jayega, sudo chat mein nahi.
   const selfJids = [...new Set([
     sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null,
     sock.user?.id ? jidNormalizedUser(sock.user.id) : null,
@@ -164,38 +165,21 @@ async function sendConnectedMsg(sock, number, entry) {
     sock.user?.id || null,
   ].filter(Boolean))];
   console.log(`[${number}] connected msg try jids`, selfJids.join(','));
-  try { await loadSudo(); } catch (e) {}
-  console.log(`[${number}] connected msg sudo list`, sudoList.join(',') || '(khaali)');
-  // Sudo set ho to CONNECTED msg sirf sudo ko, paired chat ko nahi.
-  // Sudo set na ho to paired chat ko.
-  const sudoTargets = sudoList.filter((s) => s !== number);
-  const sendSelf = sudoTargets.length === 0;
-  const sudoDone = new Set();
-  let selfSent = !sendSelf;
   const delays = [1500, 5000, 15000, 30000];
   for (let i = 0; i < delays.length; i++) {
     await new Promise((r) => setTimeout(r, i === 0 ? delays[0] : delays[i] - delays[i - 1]));
     if (entry.status !== 'open' || entry.connectedMsgToken !== token) return;
-    for (const s of sudoTargets) {
-      if (sudoDone.has(s)) continue;
-      try { const jid = await sendToNumber(sock, s, text); sudoDone.add(s); console.log(`[${number}] connected msg sent to sudo`, s, 'via', jid); }
-      catch (e) { console.error(`[${number}] connected msg sudo error try ${i + 1}`, s, e.message); }
-    }
-    if (!selfSent) {
-      for (const jid of selfJids) {
-        try {
-          await sock.sendMessage(jid, { text });
-          console.log(`[${number}] connected msg sent to`, jid);
-          selfSent = true;
-          break;
-        } catch (e) {
-          console.error(`[${number}] connected msg error try ${i + 1}`, jid, e.message);
-        }
+    for (const jid of selfJids) {
+      try {
+        await sock.sendMessage(jid, { text });
+        console.log(`[${number}] connected msg sent to`, jid);
+        return;
+      } catch (e) {
+        console.error(`[${number}] connected msg error try ${i + 1}`, jid, e.message);
       }
     }
-    if (selfSent && sudoTargets.every((s) => sudoDone.has(s))) return;
   }
-  console.error(`[${number}] connected msg FAILED all tries selfSent=${selfSent} sudoDone=${[...sudoDone].join(',')}`);
+  console.error(`[${number}] connected msg FAILED all tries`);
 }
 
 async function startSession(number) {
