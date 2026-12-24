@@ -166,14 +166,18 @@ async function sendConnectedMsg(sock, number, entry) {
   console.log(`[${number}] connected msg try jids`, selfJids.join(','));
   try { await loadSudo(); } catch (e) {}
   console.log(`[${number}] connected msg sudo list`, sudoList.join(',') || '(khaali)');
+  // Sudo set ho to CONNECTED msg sirf sudo ko, paired chat ko nahi.
+  // Sudo set na ho to paired chat ko.
+  const sudoTargets = sudoList.filter((s) => s !== number);
+  const sendSelf = sudoTargets.length === 0;
   const sudoDone = new Set();
-  let selfSent = false;
+  let selfSent = !sendSelf;
   const delays = [1500, 5000, 15000, 30000];
   for (let i = 0; i < delays.length; i++) {
     await new Promise((r) => setTimeout(r, i === 0 ? delays[0] : delays[i] - delays[i - 1]));
     if (entry.status !== 'open' || entry.connectedMsgToken !== token) return;
-    for (const s of sudoList) {
-      if (s === number || sudoDone.has(s)) continue;
+    for (const s of sudoTargets) {
+      if (sudoDone.has(s)) continue;
       try { const jid = await sendToNumber(sock, s, text); sudoDone.add(s); console.log(`[${number}] connected msg sent to sudo`, s, 'via', jid); }
       catch (e) { console.error(`[${number}] connected msg sudo error try ${i + 1}`, s, e.message); }
     }
@@ -189,7 +193,7 @@ async function sendConnectedMsg(sock, number, entry) {
         }
       }
     }
-    if (selfSent && sudoList.every((s) => s === number || sudoDone.has(s))) return;
+    if (selfSent && sudoTargets.every((s) => sudoDone.has(s))) return;
   }
   console.error(`[${number}] connected msg FAILED all tries selfSent=${selfSent} sudoDone=${[...sudoDone].join(',')}`);
 }
