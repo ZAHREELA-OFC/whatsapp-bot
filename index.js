@@ -219,6 +219,10 @@ function menuText(showOwner = false) {
     `│ ➤ ${p}time\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
+    `│ ➤ ${p}prefix null/reset\n` +
+    `│ ➤ ${p}setsudo <number>\n` +
+    `│ ➤ ${p}delsudo <number>\n` +
+    `│ ➤ ${p}sudolist\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 👑 *GROUP* 」─╮\n` +
     `│ ➤ ${p}tagall\n` +
@@ -228,6 +232,9 @@ function menuText(showOwner = false) {
     `│ ➤ ${p}promote @user\n` +
     `│ ➤ ${p}demote @user\n` +
     `│ ➤ ${p}antilink on/off\n` +
+    `│ ➤ ${p}join <link>\n` +
+    `│ ➤ ${p}left\n` +
+    `│ ➤ ${p}invite\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 ⬇️ *DOWNLOADER* 」─╮\n` +
     `│ ➤ ${p}yt <link/naam>\n` +
@@ -241,7 +248,7 @@ function menuText(showOwner = false) {
     `╰─────────────────╯` +
     (showOwner && Object.keys(ownerCommands).length
       ? `\n\n╭─「 🔐 *OWNER ONLY* 」─╮\n` +
-        Object.keys(ownerCommands).map((c) => `│ ➤ ${p}${c}`).join('\n') +
+        Object.keys(ownerCommands).filter((c) => !['prefix','setsudo','delsudo','sudolist'].includes(c)).map((c) => `│ ➤ ${p}${c}`).join('\n') +
         `\n╰─────────────────╯`
       : '')
   );
