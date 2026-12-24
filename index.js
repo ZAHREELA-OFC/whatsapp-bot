@@ -136,7 +136,7 @@ async function useMongoAuthState(number){
   return { state:{ creds, keys:{ get:async(type,ids)=>{ const out={}; for(const id of ids){ let v=await read(type+'-'+id); if(type==='app-state-sync-key'&&v) v=proto.Message.AppStateSyncKeyData.fromObject(v); out[id]=v; } return out; }, set:async(data)=>{ for(const type in data) for(const id in data[type]){ const v=data[type][id]; if(v) await write(type+'-'+id,v); else await del(type+'-'+id); } } } },
     saveCreds:async()=>write('creds',creds),
     clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}),
-    resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV2'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV2'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
+    resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV3'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV3'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
 }
 
 async function sendToNumber(sock, number, text) {
