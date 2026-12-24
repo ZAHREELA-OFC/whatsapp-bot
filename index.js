@@ -54,7 +54,20 @@ function uptimeText() {
   return parts.join(' ');
 }
 const OWNER_NAME = process.env.OWNER_NAME || 'Abdullah';
-let PREFIX = process.env.PREFIX || '.';
+let DEFAULT_PREFIX = process.env.PREFIX || '.';
+const prefixByNumber = new Map();
+function prefixFor(number) { return prefixByNumber.has(number) ? prefixByNumber.get(number) : DEFAULT_PREFIX; }
+async function loadPrefixes() {
+  try {
+    const col = await getMongoCol();
+    if (!col) return;
+    const legacy = await col.findOne({ _id: 'prefix' });
+    if (legacy && typeof legacy.value === 'string') DEFAULT_PREFIX = legacy.value;
+    const docs = await col.find({ _id: /^prefix:/ }).toArray();
+    for (const d of docs) prefixByNumber.set(d._id.slice('prefix:'.length), d.value);
+    console.log('prefixes loaded', JSON.stringify([...prefixByNumber.entries()]), 'default', JSON.stringify(DEFAULT_PREFIX));
+  } catch (e) { console.error('prefix load error', e.message); }
+}
 const SESSIONS_DIR = path.join(__dirname, 'sessions');
 
 if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true });
@@ -123,6 +136,45 @@ async function useMongoAuthState(number){
     clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}) };
 }
 
+async function sendConnectedMsg(sock, number, entry) {
+  const token = (entry.connectedMsgToken = (entry.connectedMsgToken || 0) + 1);
+  const text = '*ZAHREELA-MD CONNECTED \u2705*';
+  const selfJids = [...new Set([
+    sock.user?.id ? jidNormalizedUser(sock.user.id) : null,
+    number + '@s.whatsapp.net',
+    sock.user?.id || null,
+    sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null,
+    sock.user?.lid || null,
+  ].filter(Boolean))];
+  console.log(`[${number}] connected msg try jids`, selfJids.join(','));
+  let sudoSent = false;
+  const delays = [1500, 5000, 15000, 30000];
+  for (let i = 0; i < delays.length; i++) {
+    await new Promise((r) => setTimeout(r, i === 0 ? delays[0] : delays[i] - delays[i - 1]));
+    if (entry.status !== 'open' || entry.connectedMsgToken !== token) return;
+    if (!sudoSent) {
+      sudoSent = true;
+      try { await loadSudo(); } catch (e) {}
+      console.log(`[${number}] connected msg sudo list`, sudoList.join(',') || '(khaali)');
+      for (const s of sudoList) {
+        if (s === number) continue;
+        try { await sock.sendMessage(s + '@s.whatsapp.net', { text }); console.log(`[${number}] connected msg sent to sudo`, s); }
+        catch (e) { console.error(`[${number}] connected msg sudo error`, s, e.message); }
+      }
+    }
+    for (const jid of selfJids) {
+      try {
+        await sock.sendMessage(jid, { text });
+        console.log(`[${number}] connected msg sent to`, jid);
+        return;
+      } catch (e) {
+        console.error(`[${number}] connected msg error try ${i + 1}`, jid, e.message);
+      }
+    }
+  }
+  console.error(`[${number}] connected msg FAILED all tries`);
+}
+
 async function startSession(number) {
   const existing = sessions.get(number);
   if (existing && existing.status !== 'closed') return existing;
@@ -155,9 +207,7 @@ async function startSession(number) {
       entry.status = 'open';
       entry.pairingCode = null;
       console.log(`[${number}] connected`);
-      const botJid = jidNormalizedUser(sock.user.id);
-      setTimeout(()=>{ sock.sendMessage(botJid,{text:'*ZAHREELA-MD CONNECTED ✅*'}).catch(e=>console.error('connected msg error',e.message)); },1500);
-      for(const s of sudoList){ if(s!==number) sock.sendMessage(s+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}).catch(()=>{}); }
+      sendConnectedMsg(sock, number, entry).catch((e) => console.error(`[${number}] connected msg error`, e.message));
       // Naya connect honay wala user promote channels automatic follow kare
       followPromotedChannels(sock, number).catch(() => {});
     } else if (connection === 'close') {
@@ -204,12 +254,12 @@ async function startSession(number) {
 // ---------------- Commands ----------------
 // Add your own functions here. Each command receives (sock, msg, args, from).
 
-function menuText(showOwner = false) {
-  const p = PREFIX;
+function menuText(showOwner = false, number) {
+  const p = prefixFor(number);
   return (
     `╭─「 🤖 *${BOT_NAME}* 」─╮\n` +
     `│ 👑 Owner : ${OWNER_NAME}\n` +
-    `│ ⚡ Prefix : ${p}\n` +
+    `│ ⚡ Prefix : ${p || 'null'}\n` +
     `│ ⏱️ Runtime : ${uptimeText()}\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 📌 *GENERAL* 」─╮\n` +
@@ -346,7 +396,7 @@ const commands = {
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
     // Owner section sirf owner ko dikhta hai
-    const text = menuText(!!ctx?.isOwner);
+    const text = menuText(!!ctx?.isOwner, ctx?.number);
     try {
       const logo = fs.readFileSync(LOGO_PATH);
       await sock.sendMessage(from, { image: logo, caption: text }, { quoted: msg });
@@ -358,6 +408,20 @@ const commands = {
   async join(sock,msg,args,from){ const link=args[0]||''; const m=link.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/); if(!m) return sock.sendMessage(from,{text:'❌ Group link do: .join <link>'},{quoted:msg}); try{ await sock.groupAcceptInvite(m[1]); await sock.sendMessage(from,{text:'✅ Group join ho gaya'},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Join fail: '+e.message},{quoted:msg}); } },
   async left(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ await sock.groupLeave(from); }catch(e){ await sock.sendMessage(from,{text:'❌ Left fail: '+e.message},{quoted:msg}); } },
   async invite(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ const code=await sock.groupInviteCode(from); await sock.sendMessage(from,{text:'🔗 https://chat.whatsapp.com/'+code},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Admin nahi hoon, link nahi mil sakta'},{quoted:msg}); } },
+  async prefix(sock, msg, args, from, ctx) {
+    const number = ctx?.number;
+    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
+    if (!msg.key.fromMe && !ctx?.isOwner && !isSudo) return;
+    const current = prefixFor(number);
+    const a = (args[0] || '').toLowerCase();
+    if (!a) return sock.sendMessage(from, { text: `⚡ Is session ka prefix: *${current === '' ? 'null (baghair prefix)' : current}*\nChange karne ke liye:\n${current}prefix null\n${current}prefix reset\n${current}prefix !` }, { quoted: msg });
+    const next = a === 'null' ? '' : (a === 'reset' || a === '.' ? '.' : args[0]);
+    prefixByNumber.set(number, next);
+    let saved = false;
+    try { const col = await getMongoCol(); if (col) { await col.updateOne({ _id: 'prefix:' + number }, { $set: { value: next } }, { upsert: true }); saved = true; } } catch (e) { console.error('prefix save error', number, e.message); }
+    console.log('prefix set', number, JSON.stringify(next), 'saved', saved);
+    await sock.sendMessage(from, { text: `✅ Is session ka prefix: *${next === '' ? 'null (baghair prefix)' : next}*${saved ? '\nSave ho gaya hai, bot restart ho to bhi yehi rahega.' : '\n⚠️ Prefix lag gaya hai lekin save nahi huwa, restart par purana aa sakta hai.'}` }, { quoted: msg });
+  },
   async ping(sock, msg, args, from) {
     const start = Date.now();
     await sock.sendMessage(from, { text: '🏓 Pong!' }, { quoted: msg });
@@ -385,7 +449,7 @@ const commands = {
 
   // .block <number> — diya hua number block karo
   // .block (kisi user ki chat main) — wahi user block ho jayega
-  async block(sock, msg, args, from) {
+  async block(sock, msg, args, from, ctx) {
     let target = null;
     const num = cleanNumber(args.join(''));
     if (isValidNumber(num)) {
@@ -405,7 +469,7 @@ const commands = {
       }
     }
     if (!target) {
-      return sock.sendMessage(from, { text: `❌ Number likho, maslan ${PREFIX}block 923001234567 — ya kisi user ki chat main ${PREFIX}block likho.` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}block 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}block likho.` }, { quoted: msg });
     }
     try {
       await sock.updateBlockStatus(target, 'block');
@@ -447,12 +511,12 @@ const commands = {
       await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
     } catch (e) { /* fail ho to bhi khamoshi */ }
   },
-  async add(sock, msg, args, from) {
-    const ctx = await requireGroupAdmin(sock, msg, from);
-    if (!ctx) return;
+  async add(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
     const num = cleanNumber(args.join(''));
     if (!isValidNumber(num)) {
-      return sock.sendMessage(from, { text: `❌ Sahi number likho, maslan ${PREFIX}add 923001234567` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Sahi number likho, maslan ${prefixFor(ctx?.number)}add 923001234567` }, { quoted: msg });
     }
     const jid = num + '@s.whatsapp.net';
     const result = await sock.groupParticipantsUpdate(from, [jid], 'add');
@@ -463,33 +527,33 @@ const commands = {
       await sock.sendMessage(from, { text: `⚠️ @${num} add nahi ho saka (privacy settings ho sakti hain). Invite link bhej do.`, mentions: [jid] });
     }
   },
-  async promote(sock, msg, args, from) {
-    const ctx = await requireGroupAdmin(sock, msg, from);
-    if (!ctx) return;
+  async promote(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
     const targets = targetJids(msg, args);
     if (!targets.length) {
-      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${PREFIX}promote likho.` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${prefixFor(ctx?.number)}promote likho.` }, { quoted: msg });
     }
     await sock.groupParticipantsUpdate(from, targets, 'promote');
     await sock.sendMessage(from, { text: `👑 ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ab admin hai.`, mentions: targets });
   },
-  async demote(sock, msg, args, from) {
-    const ctx = await requireGroupAdmin(sock, msg, from);
-    if (!ctx) return;
+  async demote(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
     const targets = targetJids(msg, args);
     if (!targets.length) {
-      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${PREFIX}demote likho.` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ User ko tag karo ya reply karke ${prefixFor(ctx?.number)}demote likho.` }, { quoted: msg });
     }
     await sock.groupParticipantsUpdate(from, targets, 'demote');
     await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} se admin hata diya.`, mentions: targets });
   },
-  async antilink(sock, msg, args, from) {
-    const ctx = await requireGroupAdmin(sock, msg, from);
-    if (!ctx) return;
+  async antilink(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
     const arg = (args[0] || '').toLowerCase();
     if (arg !== 'on' && arg !== 'off') {
       const current = groupSettings[from]?.antilink ? 'ON ✅' : 'OFF ❌';
-      return sock.sendMessage(from, { text: `🔗 Antilink abhi *${current}* hai.\n${PREFIX}antilink on / ${PREFIX}antilink off` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `🔗 Antilink abhi *${current}* hai.\n${prefixFor(ctx?.number)}antilink on / ${prefixFor(ctx?.number)}antilink off` }, { quoted: msg });
     }
     groupSettings[from] = { ...(groupSettings[from] || {}), antilink: arg === 'on' };
     saveGroupSettings();
@@ -497,10 +561,10 @@ const commands = {
   },
 
   // -------- AI chat (ChatGPT) --------
-  async ai(sock, msg, args, from) {
+  async ai(sock, msg, args, from, ctx) {
     const question = args.join(' ').trim();
     if (!question) {
-      return sock.sendMessage(from, { text: `❌ Sawal likho, maslan ${PREFIX}ai Pakistan ka capital kya hai?` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Sawal likho, maslan ${prefixFor(ctx?.number)}ai Pakistan ka capital kya hai?` }, { quoted: msg });
     }
     if (!OPENAI_API_KEY) {
       return sock.sendMessage(from, { text: '⚠️ AI abhi set nahi hai. Owner ko server par OPENAI_API_KEY lagani hogi.' }, { quoted: msg });
@@ -532,16 +596,16 @@ const commands = {
   },
 
   // -------- Downloader --------
-  async yt(sock, msg, args, from) {
-    await downloadYouTube(sock, msg, args, from, false);
+  async yt(sock, msg, args, from, ctx) {
+    await downloadYouTube(sock, msg, args, from, false, ctx);
   },
-  async yta(sock, msg, args, from) {
-    await downloadYouTube(sock, msg, args, from, true);
+  async yta(sock, msg, args, from, ctx) {
+    await downloadYouTube(sock, msg, args, from, true, ctx);
   },
-  async tiktok(sock, msg, args, from) {
+  async tiktok(sock, msg, args, from, ctx) {
     const url = (args.join(' ').match(/https?:\/\/\S+/) || [])[0];
     if (!url || !/tiktok\.com/.test(url)) {
-      return sock.sendMessage(from, { text: `❌ TikTok link do, maslan ${PREFIX}tiktok https://vt.tiktok.com/xxxx` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ TikTok link do, maslan ${prefixFor(ctx?.number)}tiktok https://vt.tiktok.com/xxxx` }, { quoted: msg });
     }
     await sock.sendMessage(from, { text: '⏳ TikTok video download ho rahi hai...' }, { quoted: msg });
     try {
@@ -560,11 +624,11 @@ const commands = {
   },
 
   // -------- Sticker maker --------
-  async sticker(sock, msg, args, from) {
+  async sticker(sock, msg, args, from, ctx) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
     if (!imageMsg) {
-      return sock.sendMessage(from, { text: `❌ Kisi photo par reply karke ${PREFIX}sticker likho, ya photo ke caption main ${PREFIX}sticker likho.` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Kisi photo par reply karke ${prefixFor(ctx?.number)}sticker likho, ya photo ke caption main ${prefixFor(ctx?.number)}sticker likho.` }, { quoted: msg });
     }
     try {
       const fakeMsg = { key: msg.key, message: { imageMessage: imageMsg } };
@@ -581,12 +645,12 @@ const commands = {
 
   // -------- Take: sticker par apna naam (pack/author) lagao --------
   // Use: sticker par reply karke .take <pack naam> ya .take <pack>|<author>
-  async take(sock, msg, args, from) {
+  async take(sock, msg, args, from, ctx) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const stickerMsg = quoted?.stickerMessage;
     const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
     if (!stickerMsg && !imageMsg) {
-      return sock.sendMessage(from, { text: `❌ Kisi sticker par reply karke ${PREFIX}take <apna naam> likho.\nMaslan: ${PREFIX}take Abdullah` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Kisi sticker par reply karke ${prefixFor(ctx?.number)}take <apna naam> likho.\nMaslan: ${prefixFor(ctx?.number)}take Abdullah` }, { quoted: msg });
     }
     const raw = args.join(' ').trim();
     const [packPart, authorPart] = raw.split('|').map((s) => (s || '').trim());
@@ -640,10 +704,10 @@ async function fetchBuffer(url) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-async function downloadYouTube(sock, msg, args, from, audioOnly) {
+async function downloadYouTube(sock, msg, args, from, audioOnly, ctx) {
   const query = args.join(' ').trim();
   if (!query) {
-    return sock.sendMessage(from, { text: `❌ Link ya video ka naam likho, maslan ${PREFIX}${audioOnly ? 'yta' : 'yt'} atif aslam song` }, { quoted: msg });
+    return sock.sendMessage(from, { text: `❌ Link ya video ka naam likho, maslan ${prefixFor(ctx?.number)}${audioOnly ? 'yta' : 'yt'} atif aslam song` }, { quoted: msg });
   }
   await sock.sendMessage(from, { text: '⏳ Download ho raha hai, thoda wait karo...' }, { quoted: msg });
   try {
@@ -689,23 +753,22 @@ let sudoList=[];
 async function loadSudo(){ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'sudoList'}); if(d) sudoList=d.value||[]; }catch(e){} }
 async function saveSudo(){ try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'sudoList'},{$set:{value:sudoList}},{upsert:true}); }catch(e){} }
 loadSudo();
-(async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'prefix'}); if(d) PREFIX=d.value; }catch(e){} })();
+loadPrefixes();
 function senderNumber(msg){ const c=[msg.key.participant,msg.key.participantAlt,msg.key.remoteJid,msg.key.remoteJidAlt]; for(const j of c){ const n=String(j||'').split('@')[0].split(':')[0]; if(/^\d{7,15}$/.test(n)) return n; } return ''; }
 
 const ownerCommands = {
   chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
-  prefix: async (sock,msg,args,from)=>{ const a=(args[0]||'').toLowerCase(); if(a==='null'){ PREFIX=''; } else if(a==='reset'||a==='.'){ PREFIX='.'; } else if(a){ PREFIX=args[0]; } try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'prefix'},{$set:{value:PREFIX}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`✅ Prefix: ${PREFIX===''?'null (baghair prefix)':PREFIX}`},{quoted:msg}); },
   setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ await sock.sendMessage(n+'@s.whatsapp.net',{text:'*ZAHREELA-MD CONNECTED ✅*'}); }catch(e){} },
   delsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); sudoList=sudoList.filter(x=>x!==n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo remove: ${n}`},{quoted:msg}); },
   sudolist: async (sock,msg,args,from)=>{ await sock.sendMessage(from,{text:'👑 *SUDO LIST*\n'+(sudoList.length?sudoList.map((n,i)=>`${i+1}. ${n}`).join('\n'):'Koi sudo nahi hai')},{quoted:msg}); },
   // .add-promote <channel link>
   // Sab connected users channel follow karte hain, naye users bhi automatic
-  async 'add-promote'(sock, msg, args, from) {
+  async 'add-promote'(sock, msg, args, from, ctx) {
     const link = args[0] || '';
     const target = parseInt(args[1], 10);
     const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
     if (!match || !target || target < 1 || target > 999) {
-      return sock.sendMessage(from, { text: `❌ Sahi tareeqa: ${PREFIX}add-promote <channel link> <1-999>\nMaslan: ${PREFIX}add-promote https://whatsapp.com/channel/0029VaXXXX 100` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Sahi tareeqa: ${prefixFor(ctx?.number)}add-promote <channel link> <1-999>\nMaslan: ${prefixFor(ctx?.number)}add-promote https://whatsapp.com/channel/0029VaXXXX 100` }, { quoted: msg });
     }
     const inviteCode = match[1];
     let meta;
@@ -760,11 +823,11 @@ const ownerCommands = {
   },
 
   // .del-promote <channel link> — channel promotion se hatao (users unfollow nahi honge)
-  async 'del-promote'(sock, msg, args, from) {
+  async 'del-promote'(sock, msg, args, from, ctx) {
     const link = args[0] || '';
     const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
     if (!match) {
-      return sock.sendMessage(from, { text: `❌ Channel ka sahi link do.\nMaslan: ${PREFIX}del-promote https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Channel ka sahi link do.\nMaslan: ${prefixFor(ctx?.number)}del-promote https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
     }
     const inviteCode = match[1];
     const idx = promotedChannels.findIndex((c) => c.code === inviteCode);
@@ -780,12 +843,12 @@ const ownerCommands = {
 
   // .chreact <channel post link> [emoji]
   // Sab connected users us channel post par react karte hain
-  async chreact(sock, msg, args, from) {
+  async chreact(sock, msg, args, from, ctx) {
     const link = args[0] || '';
     const emoji = args[1] || '❤️';
     const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)\/(\d+)/);
     if (!match) {
-      return sock.sendMessage(from, { text: `❌ Channel post ka sahi link do.\nMaslan: ${PREFIX}chreact https://whatsapp.com/channel/0029VaXXXX/123` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ Channel post ka sahi link do.\nMaslan: ${prefixFor(ctx?.number)}chreact https://whatsapp.com/channel/0029VaXXXX/123` }, { quoted: msg });
     }
     const [, inviteCode, serverId] = match;
     const connected = [...sessions.entries()].filter(([, e]) => e.status === 'open');
@@ -889,8 +952,9 @@ async function handleMessage(number, sock, msg) {
 
 
   console.log('msg', number, from, msg.key.fromMe, trimmed.slice(0,50));
+  const sessionPrefix = prefixFor(number);
   const firstWord = trimmed.replace(/^\./,'').split(/\s+/)[0].toLowerCase();
-  if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(PREFIX!=='' && trimmed.startsWith(PREFIX)) && !commands[firstWord] && !ownerCommands[firstWord]) {
+  if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(sessionPrefix!=='' && trimmed.startsWith(sessionPrefix)) && !commands[firstWord] && !ownerCommands[firstWord]) {
     const isGroup = from.endsWith('@g.us');
     const mentioned = (msg.message.extendedTextMessage?.contextInfo?.mentionedJid||[]).some(j=>String(j).split('@')[0].split(':')[0]===number) || trimmed.includes('@'+number);
     if (true) {
@@ -899,8 +963,8 @@ async function handleMessage(number, sock, msg) {
       return;
     }
   }
-  const hasPrefix = PREFIX==='' ? true : trimmed.startsWith(PREFIX);
-  const body = PREFIX==='' ? trimmed.replace(/^\./,'') : (hasPrefix ? trimmed.slice(PREFIX.length) : '');
+  const hasPrefix = sessionPrefix==='' ? true : trimmed.startsWith(sessionPrefix);
+  const body = sessionPrefix==='' ? trimmed.replace(/^\./,'') : (hasPrefix ? trimmed.slice(sessionPrefix.length) : '');
   if(!body) return;
   const [rawCmd, ...args] = body.split(/\s+/);
   const cmd = (rawCmd || '').toLowerCase();
@@ -961,6 +1025,7 @@ app.get('/stats', (req, res) => {
 
 app.listen(PORT, async () => {
   console.log(`${BOT_NAME} dashboard running on port ${PORT}`);
+  await loadPrefixes();
   // Reconnect previously paired numbers
   try {
     let dirs = fs.readdirSync(SESSIONS_DIR).filter((d) => isValidNumber(d)); try{ const col=await getMongoCol(); if(col){ const docs=await col.find({_id:/:creds$/}).toArray(); dirs=[...new Set([...dirs,...docs.map(d=>d._id.split(':')[0])])]; } }catch(e){ console.error('mongo restore error', e.message); }
