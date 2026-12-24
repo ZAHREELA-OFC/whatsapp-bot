@@ -826,17 +826,24 @@ function isOwnerMessage(number, msg) {
 let chatbotOn = true;
 (async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'chatbotOn'}); if(d) chatbotOn=!!d.value; }catch(e){} })();
 const chatbotHistory = new Map();
+const chatbotQueues = new Map();
 async function chatbotReply(q, chatKey) {
+  const prev = chatbotQueues.get(chatKey) || Promise.resolve();
+  const run = prev.catch(() => {}).then(() => chatbotReplyInner(q, chatKey));
+  chatbotQueues.set(chatKey, run.catch(() => {}));
+  return run;
+}
+async function chatbotReplyInner(q, chatKey) {
   const key = String(process.env.GEMINI_API_KEY || '').trim();
   if (!key) throw new Error('GEMINI_API_KEY nahi hai');
-  const persona = 'Tum Mr Abdullah ki taraf se set kiya gaya AI MODEL ho. Normal bande ki tarah baat karo, usi zaban mein jawab do jis mein user likhe. Pehle message par Salam, haal chaal, poochho kis liye message kiya / kesy madad kar sakta hoon. Agar baat sirf Mr Abdullah ke liye ho to batao main AI MODEL hoon, Abdullah yahan nahi hai, intezar karna hoga. Kab wapis aayenge poochhe to bolo main nahi janta lekin jaldi free ho kar baat kar lenge. Konsa AI model poochhe to mana kar do personal details share karne ki ijazat nahi. Mr Abdullah website developer hai, service mil sakti hai, deal woh khud karega. Illegal kaam par mana kar do.';
+  const persona = 'Tum Mr Abdullah ki taraf se set kiya gaya AI MODEL ho. Normal bande ki tarah baat karo, usi zaban mein jawab do jis mein user likhe. Salam par salam ka jawab do aur haal chaal natural tareeqe se karo, lekin har message ke neeche ye bilkul na poochho ke koi kaam tha, hansi mazak ke liye message kiya, kis liye message kiya ya kesy madad kar sakta hoon. Kaam ya madad ka sawal bar bar nahi karna. Agar koi baat kar raha hai to normal bande ki tarah usi baat ko aage badhao aur baat karte raho. Kaam ki baat sirf tab karo jab user khud kaam ya madad ki baat kare. Agar baat sirf Mr Abdullah ke liye ho to batao main AI MODEL hoon, Abdullah yahan nahi hai, intezar karna hoga. Kab wapis aayenge poochhe to bolo main nahi janta lekin jaldi free ho kar baat kar lenge. Konsa AI model poochhe to mana kar do personal details share karne ki ijazat nahi. Mr Abdullah website developer hai, service mil sakti hai, deal woh khud karega. Illegal kaam par mana kar do.';
   const hist = chatbotHistory.get(chatKey) || [];
   let res; for(let i=0;i<3;i++){ res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent', {method:'POST', headers:{'x-goog-api-key':key,'Content-Type':'application/json'}, body: JSON.stringify({systemInstruction:{parts:[{text:persona}]}, contents:[...hist.map(h=>({role:h.role,parts:[{text:h.text}]})),{role:'user',parts:[{text:q}]}], generationConfig:{temperature:0.8,maxOutputTokens:500}})}); if(res.ok||res.status!==503) break; await new Promise(r=>setTimeout(r,2000)); }
   const data = await res.json().catch(()=>({}));
   if (!res.ok) { console.error('Gemini error', res.status, JSON.stringify(data).slice(0,300)); throw new Error('Gemini '+res.status); }
   const ans = (data.candidates?.[0]?.content?.parts||[]).map(x=>x.text||'').join('').trim();
   if (!ans) throw new Error('Gemini khaali jawab');
-  hist.push({role:'user',text:q},{role:'model',text:ans}); while(hist.length>12) hist.shift(); chatbotHistory.set(chatKey,hist);
+  hist.push({role:'user',text:q},{role:'model',text:ans}); while(hist.length>12) hist.splice(0,2); chatbotHistory.set(chatKey,hist);
   return ans;
 }
 
@@ -880,7 +887,7 @@ async function handleMessage(number, sock, msg) {
     const isGroup = from.endsWith('@g.us');
     const mentioned = (msg.message.extendedTextMessage?.contextInfo?.mentionedJid||[]).some(j=>String(j).split('@')[0].split(':')[0]===number) || trimmed.includes('@'+number);
     if (true) {
-      try { const ans = await chatbotReply(trimmed.replace('@'+number,'').trim(), from); await sock.sendMessage(from,{text:ans},{quoted:msg}); }
+      try { const senderKey = msg.key.participantAlt || msg.key.remoteJidAlt || msg.key.participant || msg.key.remoteJid || from; console.log('chatbot', from, senderKey); const ans = await chatbotReply(trimmed.replace('@'+number,'').trim(), from + '|' + senderKey); await sock.sendMessage(from,{text:ans},{quoted:msg}); }
       catch(e){ console.error('chatbot error', e.message); await sock.sendMessage(from,{text:'Main *Mr Abdullah* ki trf se set kiya gya *AI MODEL* hoon Jo baqi kamo ma uski madad kr skta hoon lekin is bat ka jwab nahi de skta to apko *Mr Abdullah* k wapis any tk ka intzar krna hoga'},{quoted:msg}); }
       return;
     }
