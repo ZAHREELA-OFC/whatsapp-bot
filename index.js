@@ -138,7 +138,7 @@ async function useMongoAuthState(number){
     saveCreds:async()=>write('creds',creds),
     clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}),
     clearSignalSessions:async()=>{ const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); return r.deletedCount; },
-    resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV3'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV3'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
+    resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV4'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV4'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
 }
 
 async function replyText(sock, from, text, msg) {
