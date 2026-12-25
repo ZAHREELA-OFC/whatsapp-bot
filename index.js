@@ -288,7 +288,7 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}menu\n` +
     `│ ➤ ${p}ping\n` +
     `│ ➤ ${p}alive\n` +
-    `│ ➤ ${p}time\n` +
+    `│ ➤ ${p}fullpp\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
     `│ ➤ ${p}prefix null/reset\n` +
@@ -455,9 +455,27 @@ const commands = {
   async alive(sock, msg, args, from) {
     await replyText(sock, from, `✅ *${BOT_NAME} is alive and running!*\n👑 Owner: ${OWNER_NAME}`, msg);
   },
-  async time(sock, msg, args, from) {
-    const now = new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
-    await sock.sendMessage(from, { text: `🕐 Pakistan Time: ${now}` }, { quoted: msg });
+  async fullpp(sock, msg, args, from, ctx) {
+    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(ctx?.number));
+    if (!msg.key.fromMe && !ctx?.isOwner && !isSudo) return;
+    const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
+    if (!imageMsg) {
+      return sock.sendMessage(from, { text: `❌ Kisi photo par reply karke ${prefixFor(ctx?.number)}fullpp likho, ya photo ke caption main ${prefixFor(ctx?.number)}fullpp likho.` }, { quoted: msg });
+    }
+    try {
+      const fakeMsg = { key: msg.key, message: { imageMessage: imageMsg } };
+      const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {});
+      const size = 1080;
+      const background = await sharp(buffer).resize(size, size, { fit: 'cover' }).blur(40).jpeg().toBuffer();
+      const foreground = await sharp(buffer).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
+      const full = await sharp(background).composite([{ input: foreground }]).jpeg({ quality: 92 }).toBuffer();
+      const ownJid = jidNormalizedUser(sock.user?.id || ((ctx?.number || '') + '@s.whatsapp.net'));
+      await sock.updateProfilePicture(ownJid, full);
+      await replyText(sock, from, '✅ Profile picture update ho gayi, full pic baghair crop ke.', msg);
+    } catch (e) {
+      await replyText(sock, from, '❌ Full PP fail: ' + e.message, msg);
+    }
   },
   async owner(sock, msg, args, from, ctx) {
     const number = ctx?.number || cleanNumber(sock.user?.id || '');
