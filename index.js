@@ -75,6 +75,7 @@ if (!fs.existsSync(SESSIONS_DIR)) fs.mkdirSync(SESSIONS_DIR, { recursive: true }
 // number -> { sock, status: 'connecting'|'open'|'closed', pairingCode }
 const sessions = new Map();
 const msgStore = new Map();
+const msgRetryCounterCache = (() => { const m = new Map(); return { get: (k) => m.get(k), set: (k, v) => { m.set(k, v); if (m.size > 1000) m.delete(m.keys().next().value); }, del: (k) => m.delete(k), flushAll: () => m.clear() }; })();
 function storeMsg(msg){ try{ if(!msg?.key?.id||!msg?.message) return; msgStore.set(msg.key.remoteJid+':'+msg.key.id, msg.message); if(msgStore.size>1000){ const k=msgStore.keys().next().value; msgStore.delete(k);} }catch(e){} }
 
 // Promote channels: owner .add-promote se add karta hai, har connected aur
@@ -146,7 +147,7 @@ async function replyText(sock, from, text, msg) {
 }
 let badMacCount=0, badMacWindowStart=0, sessionRecovery=null, lastSessionRecovery=0;
 const origConsoleError=console.error.bind(console);
-console.error=(...args)=>{ origConsoleError(...args); try{ const t=args.map(a=>String(a&&a.message||a)).join(' '); if(/Bad MAC|MessageCounterError/.test(t)){ const now=Date.now(); if(now-badMacWindowStart>60000){badMacWindowStart=now;badMacCount=0;} badMacCount++; if(badMacCount>=5 && sessionRecovery && now-lastSessionRecovery>600000){ lastSessionRecovery=now; badMacCount=0; origConsoleError('auto session recovery start'); sessionRecovery().catch(e=>origConsoleError('auto session recovery error',e.message)); } } }catch(e){} };
+console.error=(...args)=>{ origConsoleError(...args); try{ const t=args.map(a=>String(a&&a.message||a)).join(' '); if(/Bad MAC|MessageCounterError/.test(t)){ const now=Date.now(); if(now-badMacWindowStart>60000){badMacWindowStart=now;badMacCount=0;} badMacCount++; if(badMacCount>=3 && sessionRecovery && now-lastSessionRecovery>120000){ lastSessionRecovery=now; badMacCount=0; origConsoleError('auto session recovery start'); sessionRecovery().catch(e=>origConsoleError('auto session recovery error',e.message)); } } }catch(e){} };
 async function sendToNumber(sock, number, text) {
   const candidates = [];
   try {
@@ -213,7 +214,12 @@ async function startSession(number) {
     logger: pino({ level: 'silent' }),
     browser: Browsers.ubuntu('Chrome'),
     syncFullHistory: false,
+    shouldSyncHistoryMessage: () => false,
     markOnlineOnConnect: false,
+    msgRetryCounterCache,
+    maxMsgRetryCount: 5,
+    retryRequestDelayMs: 250,
+    generateHighQualityLinkPreview: false,
     getMessage: async (key) => msgStore.get(key.remoteJid+':'+key.id) || undefined,
     agent: proxyAgent,
     fetchAgent: proxyAgent,
