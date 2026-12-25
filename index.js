@@ -304,6 +304,8 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}promote @user\n` +
     `│ ➤ ${p}demote @user\n` +
     `│ ➤ ${p}antilink on/off\n` +
+    `│ ➤ ${p}lock\n` +
+    `│ ➤ ${p}unlock\n` +
     `│ ➤ ${p}join <link>\n` +
     `│ ➤ ${p}left\n` +
     `│ ➤ ${p}invite\n` +
@@ -576,6 +578,19 @@ const commands = {
     groupSettings[from] = { ...(groupSettings[from] || {}), antilink: arg === 'on' };
     saveGroupSettings();
     await sock.sendMessage(from, { text: arg === 'on' ? '🔗✅ Antilink ON — ab group main link bhejne par message delete ho jayega.' : '🔗❌ Antilink OFF kar diya.' }, { quoted: msg });
+  },
+
+  async lock(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
+    try { await sock.groupSettingUpdate(from, 'announcement'); await replyText(sock, from, '🔒 Group lock ho gaya — ab sirf admins message bhej sakte hain.', msg); }
+    catch(e){ await replyText(sock, from, '❌ Lock fail: ' + e.message, msg); }
+  },
+  async unlock(sock, msg, args, from, ctx) {
+    const gctx = await requireGroupAdmin(sock, msg, from);
+    if (!gctx) return;
+    try { await sock.groupSettingUpdate(from, 'not_announcement'); await replyText(sock, from, '🔓 Group unlock ho gaya — ab sab message bhej sakte hain.', msg); }
+    catch(e){ await replyText(sock, from, '❌ Unlock fail: ' + e.message, msg); }
   },
 
   // -------- AI chat (ChatGPT) --------
