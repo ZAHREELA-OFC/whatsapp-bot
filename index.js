@@ -136,9 +136,17 @@ async function useMongoAuthState(number){
   return { state:{ creds, keys:{ get:async(type,ids)=>{ const out={}; for(const id of ids){ let v=await read(type+'-'+id); if(type==='app-state-sync-key'&&v) v=proto.Message.AppStateSyncKeyData.fromObject(v); out[id]=v; } return out; }, set:async(data)=>{ for(const type in data) for(const id in data[type]){ const v=data[type][id]; if(v) await write(type+'-'+id,v); else await del(type+'-'+id); } } } },
     saveCreds:async()=>write('creds',creds),
     clear:async()=>col.deleteMany({_id:new RegExp('^'+number+':')}),
+    clearSignalSessions:async()=>{ const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); return r.deletedCount; },
     resetBadSessions:async()=>{ const marker=await col.findOne({_id:number+':sessionResetV3'}); if(marker) return 0; const r=await col.deleteMany({_id:new RegExp('^'+number+':session-')}); await col.updateOne({_id:number+':sessionResetV3'},{$set:{data:'1'}},{upsert:true}); return r.deletedCount; } };
 }
 
+async function replyText(sock, from, text, msg) {
+  try { return await sock.sendMessage(from, { text }, { quoted: msg }); }
+  catch (e) { console.error('reply quoted fail, retry plain', from, e.message); return sock.sendMessage(from, { text }); }
+}
+let badMacCount=0, badMacWindowStart=0, sessionRecovery=null, lastSessionRecovery=0;
+const origConsoleError=console.error.bind(console);
+console.error=(...args)=>{ origConsoleError(...args); try{ const t=args.map(a=>String(a&&a.message||a)).join(' '); if(/Bad MAC|MessageCounterError/.test(t)){ const now=Date.now(); if(now-badMacWindowStart>60000){badMacWindowStart=now;badMacCount=0;} badMacCount++; if(badMacCount>=5 && sessionRecovery && now-lastSessionRecovery>600000){ lastSessionRecovery=now; badMacCount=0; origConsoleError('auto session recovery start'); sessionRecovery().catch(e=>origConsoleError('auto session recovery error',e.message)); } } }catch(e){} };
 async function sendToNumber(sock, number, text) {
   const candidates = [];
   try {
@@ -210,6 +218,7 @@ async function startSession(number) {
 
   const entry = { sock, status: 'connecting', pairingCode: null };
   sessions.set(number, entry);
+  sessionRecovery=async()=>{ if(mongoAuth?.clearSignalSessions){ const n=await mongoAuth.clearSignalSessions(); console.log(`[${number}] auto cleared bad signal sessions`,n); } entry.status='closed'; sessions.delete(number); try{ sock.end(undefined); }catch(e){} setTimeout(()=>startSession(number).catch(console.error),3000); };
 
   sock.ev.on('creds.update', saveCreds);
 
@@ -437,16 +446,12 @@ const commands = {
   },
   async ping(sock, msg, args, from) {
     const start = Date.now();
-    await sock.sendMessage(from, { text: '🏓 Pong!' }, { quoted: msg });
+    await replyText(sock, from, '🏓 Pong!', msg);
     const ms = Date.now() - start;
-    await sock.sendMessage(from, { text: `⚡ Speed: ${ms}ms` }, { quoted: msg });
+    await replyText(sock, from, `⚡ Speed: ${ms}ms`, msg);
   },
   async alive(sock, msg, args, from) {
-    await sock.sendMessage(
-      from,
-      { text: `✅ *${BOT_NAME} is alive and running!*\n👑 Owner: ${OWNER_NAME}` },
-      { quoted: msg }
-    );
+    await replyText(sock, from, `✅ *${BOT_NAME} is alive and running!*\n👑 Owner: ${OWNER_NAME}`, msg);
   },
   async time(sock, msg, args, from) {
     const now = new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
