@@ -459,12 +459,25 @@ const commands = {
     const now = new Date().toLocaleString('en-PK', { timeZone: 'Asia/Karachi' });
     await sock.sendMessage(from, { text: `🕐 Pakistan Time: ${now}` }, { quoted: msg });
   },
-  async owner(sock, msg, args, from) {
-    await sock.sendMessage(
-      from,
-      { text: `👑 *Owner:* ${OWNER_NAME}\n🤖 *Bot:* ${BOT_NAME}` },
-      { quoted: msg }
-    );
+  async owner(sock, msg, args, from, ctx) {
+    const number = ctx?.number || cleanNumber(sock.user?.id || '');
+    const name = sock.user?.name || sock.user?.verifiedName || number;
+    const caption = `*Owner Name :- ${name}*
+*Owner Number :- ${number}*
+
+*BOT  :- ZAHREELA-MD by Abdullah 🏴‍☠️*`;
+    try {
+      const ownJid = jidNormalizedUser(sock.user?.id || (number + '@s.whatsapp.net'));
+      const pic = await sock.profilePictureUrl(ownJid, 'image');
+      await sock.sendMessage(from, { image: { url: pic }, caption }, { quoted: msg });
+    } catch (e) {
+      try {
+        const logo = fs.readFileSync(LOGO_PATH);
+        await sock.sendMessage(from, { image: logo, caption: caption + '\n\nNote: set Whatsapp profile picture to update in owner Details' }, { quoted: msg });
+      } catch (e2) {
+        await replyText(sock, from, caption + '\n\nNote: set Whatsapp profile picture to update in owner Details', msg);
+      }
+    }
   },
 
   // .block <number> — diya hua number block karo
@@ -583,13 +596,13 @@ const commands = {
   async lock(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
-    try { await sock.groupSettingUpdate(from, 'announcement'); await replyText(sock, from, '🔒 Group lock ho gaya — ab sirf admins message bhej sakte hain.', msg); }
+    try { await sock.groupSettingUpdate(from, 'announcement'); await replyText(sock, from, '*Group locked*🔒', msg); }
     catch(e){ await replyText(sock, from, '❌ Lock fail: ' + e.message, msg); }
   },
   async unlock(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
-    try { await sock.groupSettingUpdate(from, 'not_announcement'); await replyText(sock, from, '🔓 Group unlock ho gaya — ab sab message bhej sakte hain.', msg); }
+    try { await sock.groupSettingUpdate(from, 'not_announcement'); await replyText(sock, from, '*Group unlocked* 🔓', msg); }
     catch(e){ await replyText(sock, from, '❌ Unlock fail: ' + e.message, msg); }
   },
 
