@@ -466,12 +466,12 @@ const commands = {
     try {
       const fakeMsg = { key: msg.key, message: { imageMessage: imageMsg } };
       const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {});
-      const size = 1080;
-      const background = await sharp(buffer).resize(size, size, { fit: 'cover' }).blur(40).jpeg().toBuffer();
-      const foreground = await sharp(buffer).resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-      const full = await sharp(background).composite([{ input: foreground }]).jpeg({ quality: 92 }).toBuffer();
-      const ownJid = jidNormalizedUser(sock.user?.id || ((ctx?.number || '') + '@s.whatsapp.net'));
-      await sock.updateProfilePicture(ownJid, full);
+      const full = await sharp(buffer).resize(720, 720, { fit: 'inside', withoutEnlargement: false }).jpeg({ quality: 92 }).toBuffer();
+      await sock.query({
+        tag: 'iq',
+        attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'w:profile:picture' },
+        content: [{ tag: 'picture', attrs: { type: 'image' }, content: full }],
+      });
       await replyText(sock, from, '✅ Profile picture update ho gayi, full pic baghair crop ke.', msg);
     } catch (e) {
       await replyText(sock, from, '❌ Full PP fail: ' + e.message, msg);
