@@ -164,7 +164,10 @@ async function sendToNumber(sock, number, text) {
   throw lastErr || new Error('send fail');
 }
 
+const connectedMsgSent = new Set();
 async function sendConnectedMsg(sock, number, entry) {
+  if (connectedMsgSent.has(number)) return;
+  connectedMsgSent.add(number);
   const token = (entry.connectedMsgToken = (entry.connectedMsgToken || 0) + 1);
   const text = '*ZAHREELA-MD CONNECTED \u2705*';
   // CONNECTED msg sirf paired chat mein jayega, sudo chat mein nahi.
