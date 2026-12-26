@@ -324,7 +324,7 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}yta <link/naam>\n` +
     `│ ➤ ${p}tiktok <link>\n` +
     `│ ➤ ${p}sticker\n` +
-    `│ ➤ ${p}take <naam>\n` +
+    `│ ➤ ${p}take <naam/caption>\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 🧪 *TEST* 」─╮\n` +
     `│ ➤ ${p}bgm\n` +
@@ -727,6 +727,25 @@ const commands = {
   // Use: sticker par reply karke .take <pack naam> ya .take <pack>|<author>
   async take(sock, msg, args, from, ctx) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
+    const videoMsg = quoted?.videoMessage;
+    const docMsg = quoted?.documentMessage;
+    if (videoMsg || docMsg) {
+      const text = args.join(' ').trim();
+      if (!text) return sock.sendMessage(from, { text: `Usage: video/document par reply karke ${prefixFor(ctx?.number)}take <caption ya naya naam>` }, { quoted: msg });
+      try {
+        const fakeMsg = { key: msg.key, message: quoted };
+        const buffer = await downloadMediaMessage(fakeMsg, 'buffer', {});
+        if (videoMsg) await sock.sendMessage(from, { video: buffer, caption: text, mimetype: videoMsg.mimetype || 'video/mp4' }, { quoted: msg });
+        else {
+          const ext = (docMsg.fileName || '').includes('.') ? '.' + docMsg.fileName.split('.').pop() : '';
+          const fileName = text.includes('.') ? text : text + ext;
+          await sock.sendMessage(from, { document: buffer, fileName, mimetype: docMsg.mimetype || 'application/octet-stream', caption: text }, { quoted: msg });
+        }
+      } catch (e) {
+        await sock.sendMessage(from, { text: `❌ Take fail: ${e.message}` }, { quoted: msg });
+      }
+      return;
+    }
     const stickerMsg = quoted?.stickerMessage;
     const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
     if (!stickerMsg && !imageMsg) {
