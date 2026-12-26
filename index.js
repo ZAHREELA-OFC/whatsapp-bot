@@ -331,12 +331,6 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}setbgm <naam>\n` +
     `│ ➤ ${p}getbgm <naam>\n` +
     `│ ➤ ${p}delbgm <naam>\n` +
-    `│ ➤ ${p}1gfx <text>\n` +
-    `│ ➤ ${p}2gfx <text>\n` +
-    `│ ➤ ${p}3gfx <text1>;<text2>\n` +
-    `│ ➤ ${p}4gfx <text1>;<text2>\n` +
-    `│ ➤ ${p}5gfx <text>\n` +
-    `│ ➤ ${p}6gfx <text>\n` +
     `╰─────────────────╯\n\n` +
     `╭─「 🧠 *AI* 」─╮\n` +
     `│ ➤ ${p}ai <sawal>\n` +
@@ -438,37 +432,7 @@ function targetJids(msg, args) {
 }
 
 
-function escXml(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-async function makeGfx(style, text1, text2){
-  const bgPath=path.join(__dirname,'assets','gfx','gfx'+style+'.jpg');
-  const font=path.join(__dirname,'font.ttf');
-  async function textLayer(text,color,width,height){
-    return sharp({text:{text:`<span foreground="${color}">${escXml(text)}</span>`,font:'DejaVu Sans Bold',fontfile:font,width,height,align:'centre',rgba:true}}).png().toBuffer();
-  }
-  const theme=['#ff9800','#ff4081','#ff5722','#ff80ab','#76ff03','#ffea00'][style-1];
-  const layers=[];
-  const main=text1.slice(0,24).toUpperCase();
-  const top=text2?700:760;
-  for(const [dx,dy] of [[-6,0],[6,0],[0,-6],[0,6],[-4,-4],[4,4],[-4,4],[4,-4]])
-    layers.push({input:await textLayer(main,'#000000',940,200),top:top+dy,left:42+dx});
-  layers.push({input:await textLayer(main,theme,940,200),top,left:42});
-  if(text2){
-    const sub=text2.slice(0,24).toUpperCase();
-    for(const [dx,dy] of [[-4,0],[4,0],[0,-4],[0,4]])
-      layers.push({input:await textLayer(sub,'#000000',800,130),top:880+dy,left:112+dx});
-    layers.push({input:await textLayer(sub,'#ffffff',800,130),top:880,left:112});
-  }
-  return sharp(bgPath).resize(1024,1024,{fit:'cover'}).composite(layers).jpeg({quality:90}).toBuffer();
-}
-function gfxHandler(style){ return async (sock,msg,args,from)=>{ const text=args.join(' ').trim(); if(!text) return sock.sendMessage(from,{text: style===3||style===4 ? `Usage: .${style}gfx Naam1;Naam2` : `Usage: .${style}gfx <text>`},{quoted:msg}); try{ let img; if(style===3||style===4){ const [a,b]=text.split(';').map(x=>(x||'').trim()); if(!b) return sock.sendMessage(from,{text:`Eg .${style}gfx ZAHREELA;MD`},{quoted:msg}); img=await makeGfx(style,a,b); } else img=await makeGfx(style,text); await sock.sendMessage(from,{image:img,caption:`🎨 *${style}GFX*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ GFX nahi bana: '+e.message},{quoted:msg}); } }; }
-
 const commands = {
-  '1gfx': gfxHandler(1),
-  '2gfx': gfxHandler(2),
-  '3gfx': gfxHandler(3),
-  '4gfx': gfxHandler(4),
-  '5gfx': gfxHandler(5),
-  '6gfx': gfxHandler(6),
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
     // Owner section sirf owner ko dikhta hai
