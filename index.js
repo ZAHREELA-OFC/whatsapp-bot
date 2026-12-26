@@ -298,6 +298,10 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}ping\n` +
     `│ ➤ ${p}alive\n` +
     `│ ➤ ${p}fullpp\n` +
+    `│ ➤ ${p}bgm\n` +
+    `│ ➤ ${p}setbgm <naam>\n` +
+    `│ ➤ ${p}getbgm <naam>\n` +
+    `│ ➤ ${p}delbgm <naam>\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
     `│ ➤ ${p}prefix null/reset\n` +
@@ -829,7 +833,19 @@ loadSudo();
 loadPrefixes();
 function senderNumber(msg){ const c=[msg.key.participant,msg.key.participantAlt,msg.key.remoteJid,msg.key.remoteJidAlt]; for(const j of c){ const n=String(j||'').split('@')[0].split(':')[0]; if(/^\d{7,15}$/.test(n)) return n; } return ''; }
 
+
+// BGM keyword flow (Hermit plugin style): saved naam message mein aaye to audio reply
+let bgmCache={};
+async function loadBgms(number){ if(bgmCache[number]) return bgmCache[number]; try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'bgmList:'+number}); bgmCache[number]=(d&&d.value)||[]; }catch(e){ bgmCache[number]=[]; } return bgmCache[number]; }
+async function saveBgms(number){ try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'bgmList:'+number},{$set:{value:bgmCache[number]||[]}},{upsert:true}); }catch(e){} }
+async function sendBgm(sock,from,msg,bgm){ await sock.sendMessage(from,{audio:Buffer.from(bgm.audio,'base64'),mimetype:bgm.mimetype||'audio/mpeg',ptt:true},{quoted:msg}); }
+
 const ownerCommands = {
+
+  bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe ya @all kare to BGM jayega.'},{quoted:msg}); },
+  setbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); if(!name) return sock.sendMessage(from,{text:'Usage: audio par reply karke .setbgm <naam>'},{quoted:msg}); const quoted=msg.message?.extendedTextMessage?.contextInfo?.quotedMessage; const audioMsg=quoted?.audioMessage||msg.message?.audioMessage; if(!audioMsg) return sock.sendMessage(from,{text:'❌ Kisi audio par reply karke .setbgm <naam> likho.'},{quoted:msg}); try{ const fakeMsg={key:msg.key,message:quoted||msg.message}; const buffer=await downloadMediaMessage(fakeMsg,'buffer',{}); if(buffer.length>5*1024*1024) return sock.sendMessage(from,{text:'❌ Audio bohat bara hai, 5MB se chota rakho.'},{quoted:msg}); const list=await loadBgms(ctx.number); const ex=list.find(b=>b.name===name); const entry={name,audio:buffer.toString('base64'),mimetype:audioMsg.mimetype||'audio/mpeg'}; if(ex) Object.assign(ex,entry); else list.push(entry); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM save ho gaya: *${name}*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ BGM save nahi huwa: '+e.message},{quoted:msg}); } },
+  getbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); const list=await loadBgms(ctx.number); const bgm=list.find(b=>b.name===name); if(!bgm) return sock.sendMessage(from,{text:'❌ Ye BGM nahi mila. .bgm se list dekho.'},{quoted:msg}); await sendBgm(sock,from,msg,bgm); },
+  delbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); const list=await loadBgms(ctx.number); bgmCache[ctx.number]=list.filter(b=>b.name!==name); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM delete: *${name}*`},{quoted:msg}); },
   chatbot: async (sock, msg, args, from) => { const a=(args[0]||'').toLowerCase(); if(a==='on') chatbotOn=true; else if(a==='off') chatbotOn=false; try{ const col=await getMongoCol(); if(col) await col.updateOne({_id:'chatbotOn'},{$set:{value:chatbotOn}},{upsert:true}); }catch(e){} await sock.sendMessage(from,{text:`🤖 *CHATBOT:* ${chatbotOn?'🟢 ON':'🔴 OFF'}\nUsage: *chatbot on* | *chatbot off*`},{quoted:msg}); },
   setsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); if(!n) return sock.sendMessage(from,{text:'Usage: .setsudo <number>'},{quoted:msg}); if(!sudoList.includes(n)) sudoList.push(n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo set: ${n}`},{quoted:msg}); try{ const jid=await sendToNumber(sock,n,'*ZAHREELA-MD CONNECTED ✅*'); console.log('setsudo connected msg sent',n,'via',jid); }catch(e){ console.error('setsudo connected msg error',n,e.message); } },
   delsudo: async (sock,msg,args,from)=>{ const n=String(args[0]||'').replace(/\D/g,''); sudoList=sudoList.filter(x=>x!==n); await saveSudo(); await sock.sendMessage(from,{text:`✅ Sudo remove: ${n}`},{quoted:msg}); },
@@ -1025,6 +1041,20 @@ async function handleMessage(number, sock, msg) {
 
 
   console.log('msg', number, from, msg.key.fromMe, trimmed.slice(0,50));
+  // BGM keyword / @all trigger
+  if (!msg.key.fromMe && trimmed) {
+    const fw = trimmed.replace(/^\./,'').split(/\s+/)[0].toLowerCase();
+    if (!['bgm','setbgm','getbgm','delbgm'].includes(fw)) {
+      try {
+        const list = await loadBgms(number);
+        const low = trimmed.toLowerCase();
+        let hit = list.find(b => new RegExp('(^|\\W)'+b.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\W|$)').test(low));
+        if (!hit && /(^|\W)@all(\W|$)/.test(low) && list.length) hit = list[0];
+        if (hit) { await sendBgm(sock, from, msg, hit); return; }
+      } catch(e) { console.error('bgm trigger error', e.message); }
+    }
+  }
+
   const sessionPrefix = prefixFor(number);
   const firstWord = trimmed.replace(/^\./,'').split(/\s+/)[0].toLowerCase();
   if (chatbotOn && number === OWNER_NUMBER && !msg.key.fromMe && trimmed && !(sessionPrefix!=='' && trimmed.startsWith(sessionPrefix)) && !commands[firstWord] && !ownerCommands[firstWord]) {
