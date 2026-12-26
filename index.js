@@ -449,10 +449,15 @@ async function makeGfx(style, text1, text2){
     {bg1:'#ff9966',bg2:'#ff5e62',fg:'#ffffff',sub:'#212121'},
   ];
   const st=styles[(style-1)%styles.length];
-  const t1=escXml(text1.slice(0,24)); const t2=text2?escXml(text2.slice(0,24)):'';
-  const size=t1.length>12?72:96;
-  const svg=`<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${st.bg1}"/><stop offset="1" stop-color="${st.bg2}"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><circle cx="512" cy="512" r="380" fill="none" stroke="${st.fg}" stroke-width="6" opacity="0.6"/><text x="512" y="${t2?500:545}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${size}" font-weight="bold" fill="${st.fg}" text-anchor="middle">${t1}</text>${t2?`<text x="512" y="610" font-family="DejaVu Sans, Arial, sans-serif" font-size="64" font-weight="bold" fill="${st.sub}" text-anchor="middle">${t2}</text>`:''}<text x="512" y="920" font-family="DejaVu Sans, Arial, sans-serif" font-size="36" fill="${st.sub}" opacity="0.8" text-anchor="middle">ZAHREELA-MD</text></svg>`;
-  return sharp(Buffer.from(svg)).png().toBuffer();
+  const svg=`<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${st.bg1}"/><stop offset="1" stop-color="${st.bg2}"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><circle cx="512" cy="512" r="380" fill="none" stroke="${st.fg}" stroke-width="6" opacity="0.6"/><circle cx="512" cy="512" r="350" fill="none" stroke="${st.fg}" stroke-width="2" opacity="0.35"/></svg>`;
+  const bg=await sharp(Buffer.from(svg)).png().toBuffer();
+  const font=path.join(__dirname,'font.ttf');
+  const layers=[];
+  const t1=text1.slice(0,24);
+  layers.push({input:await sharp({text:{text:`<span foreground="${st.fg}">${escXml(t1)}</span>`,font:'DejaVu Sans Bold',fontfile:font,width:900,height:220,align:'centre',rgba:true}}).png().toBuffer(),top:text2?380:430,left:62});
+  if(text2) layers.push({input:await sharp({text:{text:`<span foreground="${st.sub}">${escXml(text2.slice(0,24))}</span>`,font:'DejaVu Sans Bold',fontfile:font,width:900,height:160,align:'centre',rgba:true}}).png().toBuffer(),top:580,left:62});
+  layers.push({input:await sharp({text:{text:`<span foreground="${st.sub}">ZAHREELA-MD</span>`,font:'DejaVu Sans Bold',fontfile:font,width:600,height:80,align:'centre',rgba:true}}).png().toBuffer(),top:890,left:212});
+  return sharp(bg).composite(layers).png().toBuffer();
 }
 function gfxHandler(style){ return async (sock,msg,args,from)=>{ const text=args.join(' ').trim(); if(!text) return sock.sendMessage(from,{text: style===3||style===4 ? `Usage: .${style}gfx Naam1;Naam2` : `Usage: .${style}gfx <text>`},{quoted:msg}); try{ let img; if(style===3||style===4){ const [a,b]=text.split(';').map(x=>(x||'').trim()); if(!b) return sock.sendMessage(from,{text:`Eg .${style}gfx ZAHREELA;MD`},{quoted:msg}); img=await makeGfx(style,a,b); } else img=await makeGfx(style,text); await sock.sendMessage(from,{image:img,caption:`🎨 *${style}GFX*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ GFX nahi bana: '+e.message},{quoted:msg}); } }; }
 
