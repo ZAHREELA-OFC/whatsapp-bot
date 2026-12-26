@@ -816,7 +816,7 @@ async function downloadYouTube(sock, msg, args, from, audioOnly, ctx) {
       if (!results.length) throw new Error('video nahi mili');
       url = results[0].url;
     }
-    const api = `https://yt-dl-api.faizankhichi.me/?url=${encodeURIComponent(url)}&format=${audioOnly ? 'mp3' : 'mp4&quality=360'}`;
+    const api = `https://yt-dl-api.faizankhichi.me/?url=${encodeURIComponent(url)}&format=${audioOnly ? 'mp3' : 'mp4&quality=1080'}`;
     const res = await fetch(api);
     const data = await res.json().catch(() => null);
     if (!data?.downloadUrl) throw new Error('download server busy hai, dobara try karo');
