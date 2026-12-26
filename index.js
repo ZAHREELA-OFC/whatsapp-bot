@@ -816,28 +816,15 @@ async function downloadYouTube(sock, msg, args, from, audioOnly, ctx) {
       if (!results.length) throw new Error('video nahi mili');
       url = results[0].url;
     }
-    const info = await playdl.video_info(url);
-    const title = info.video_details.title;
-    const durationSec = info.video_details.durationInSec || 0;
-    if (durationSec > 900) {
-      return sock.sendMessage(from, { text: '⚠️ Video 15 minute se lambi hai, download nahi kar sakta. Chhoti video try karo.' }, { quoted: msg });
-    }
-    const stream = await playdl.stream(url, { quality: audioOnly ? 0 : 2 });
-    const chunks = [];
-    let total = 0;
-    for await (const chunk of stream.stream) {
-      total += chunk.length;
-      if (total > MAX_DOWNLOAD_MB * 1024 * 1024) {
-        stream.stream.destroy();
-        return sock.sendMessage(from, { text: `⚠️ File ${MAX_DOWNLOAD_MB}MB se bari hai, WhatsApp par nahi bheji ja sakti.` }, { quoted: msg });
-      }
-      chunks.push(chunk);
-    }
-    const buffer = Buffer.concat(chunks);
+    const api = `https://yt-dl-api.faizankhichi.me/?url=${encodeURIComponent(url)}&format=${audioOnly ? 'mp3' : 'mp4&quality=360'}`;
+    const res = await fetch(api);
+    const data = await res.json().catch(() => null);
+    if (!data?.downloadUrl) throw new Error('download server busy hai, dobara try karo');
+    const title = data.title && data.title !== 'Unknown' ? data.title : 'YouTube';
     if (audioOnly) {
-      await sock.sendMessage(from, { audio: buffer, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }, { quoted: msg });
+      await sock.sendMessage(from, { audio: { url: data.downloadUrl }, mimetype: 'audio/mpeg', fileName: `${title}.mp3` }, { quoted: msg });
     } else {
-      await sock.sendMessage(from, { video: buffer, caption: `🎬 ${title}` }, { quoted: msg });
+      await sock.sendMessage(from, { video: { url: data.downloadUrl }, caption: `🎬 ${title}` }, { quoted: msg });
     }
   } catch (e) {
     await sock.sendMessage(from, { text: `❌ Download fail: ${e.message}` }, { quoted: msg });
