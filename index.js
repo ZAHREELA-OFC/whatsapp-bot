@@ -845,7 +845,7 @@ async function sendBgm(sock,from,msg,bgm){ await sock.sendMessage(from,{audio:Bu
 
 const ownerCommands = {
 
-  bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe ya @all kare to BGM jayega.'},{quoted:msg}); },
+  bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe, bot/sudo ko mention kare ya @all kare to random BGM jayega.'},{quoted:msg}); },
   setbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); if(!name) return sock.sendMessage(from,{text:'Usage: audio par reply karke .setbgm <naam>'},{quoted:msg}); const quoted=msg.message?.extendedTextMessage?.contextInfo?.quotedMessage; const audioMsg=quoted?.audioMessage||msg.message?.audioMessage; if(!audioMsg) return sock.sendMessage(from,{text:'❌ Kisi audio par reply karke .setbgm <naam> likho.'},{quoted:msg}); try{ const fakeMsg={key:msg.key,message:quoted||msg.message}; const buffer=await downloadMediaMessage(fakeMsg,'buffer',{}); if(buffer.length>5*1024*1024) return sock.sendMessage(from,{text:'❌ Audio bohat bara hai, 5MB se chota rakho.'},{quoted:msg}); const list=await loadBgms(ctx.number); const ex=list.find(b=>b.name===name); const entry={name,audio:buffer.toString('base64'),mimetype:audioMsg.mimetype||'audio/mpeg'}; if(ex) Object.assign(ex,entry); else list.push(entry); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM save ho gaya: *${name}*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ BGM save nahi huwa: '+e.message},{quoted:msg}); } },
   getbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); const list=await loadBgms(ctx.number); const bgm=list.find(b=>b.name===name); if(!bgm) return sock.sendMessage(from,{text:'❌ Ye BGM nahi mila. .bgm se list dekho.'},{quoted:msg}); await sendBgm(sock,from,msg,bgm); },
   delbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); const list=await loadBgms(ctx.number); bgmCache[ctx.number]=list.filter(b=>b.name!==name); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM delete: *${name}*`},{quoted:msg}); },
@@ -1052,7 +1052,11 @@ async function handleMessage(number, sock, msg) {
         const list = await loadBgms(number);
         const low = trimmed.toLowerCase();
         let hit = list.find(b => new RegExp('(^|\\W)'+b.name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(\\W|$)').test(low));
-        if (!hit && /(^|\W)@all(\W|$)/.test(low) && list.length) hit = list[0];
+        if (!hit && list.length) {
+          const targets = new Set([number, OWNER_NUMBER, ...sudoList, String(sock.user?.id||'').split('@')[0].split(':')[0], String(sock.user?.lid||'').split('@')[0].split(':')[0]].filter(Boolean));
+          const mentioned = mentionedJids(msg).some(j => targets.has(String(j).split('@')[0].split(':')[0]));
+          if (mentioned || /(^|\W)@all(\W|$)/.test(low)) hit = list[Math.floor(Math.random()*list.length)];
+        }
         if (hit) { await sendBgm(sock, from, msg, hit); return; }
       } catch(e) { console.error('bgm trigger error', e.message); }
     }
