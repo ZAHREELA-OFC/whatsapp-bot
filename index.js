@@ -298,10 +298,6 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}ping\n` +
     `│ ➤ ${p}alive\n` +
     `│ ➤ ${p}fullpp\n` +
-    `│ ➤ ${p}bgm\n` +
-    `│ ➤ ${p}setbgm <naam>\n` +
-    `│ ➤ ${p}getbgm <naam>\n` +
-    `│ ➤ ${p}delbgm <naam>\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
     `│ ➤ ${p}prefix null/reset\n` +
@@ -330,12 +326,24 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}sticker\n` +
     `│ ➤ ${p}take <naam>\n` +
     `╰─────────────────╯\n\n` +
+    `╭─「 🧪 *TEST* 」─╮\n` +
+    `│ ➤ ${p}bgm\n` +
+    `│ ➤ ${p}setbgm <naam>\n` +
+    `│ ➤ ${p}getbgm <naam>\n` +
+    `│ ➤ ${p}delbgm <naam>\n` +
+    `│ ➤ ${p}1gfx <text>\n` +
+    `│ ➤ ${p}2gfx <text>\n` +
+    `│ ➤ ${p}3gfx <text1>;<text2>\n` +
+    `│ ➤ ${p}4gfx <text1>;<text2>\n` +
+    `│ ➤ ${p}5gfx <text>\n` +
+    `│ ➤ ${p}6gfx <text>\n` +
+    `╰─────────────────╯\n\n` +
     `╭─「 🧠 *AI* 」─╮\n` +
     `│ ➤ ${p}ai <sawal>\n` +
     `╰─────────────────╯` +
     (showOwner && Object.keys(ownerCommands).length
       ? `\n\n╭─「 🔐 *OWNER ONLY* 」─╮\n` +
-        Object.keys(ownerCommands).filter((c) => !['prefix','setsudo','delsudo','sudolist'].includes(c)).map((c) => `│ ➤ ${p}${c}`).join('\n') +
+        Object.keys(ownerCommands).filter((c) => !['prefix','setsudo','delsudo','sudolist','bgm','setbgm','getbgm','delbgm'].includes(c)).map((c) => `│ ➤ ${p}${c}`).join('\n') +
         `\n╰─────────────────╯`
       : '')
   );
@@ -429,7 +437,32 @@ function targetJids(msg, args) {
   return [];
 }
 
+
+function escXml(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+async function makeGfx(style, text1, text2){
+  const styles=[
+    {bg1:'#0f2027',bg2:'#2c5364',fg:'#00ffcc',sub:'#ffffff'},
+    {bg1:'#41295a',bg2:'#2F0743',fg:'#ffcc00',sub:'#ffffff'},
+    {bg1:'#000000',bg2:'#434343',fg:'#ff0033',sub:'#00e5ff'},
+    {bg1:'#134e5e',bg2:'#71b280',fg:'#ffffff',sub:'#ffe082'},
+    {bg1:'#8e2de2',bg2:'#4a00e0',fg:'#ffffff',sub:'#ffd54f'},
+    {bg1:'#ff9966',bg2:'#ff5e62',fg:'#ffffff',sub:'#212121'},
+  ];
+  const st=styles[(style-1)%styles.length];
+  const t1=escXml(text1.slice(0,24)); const t2=text2?escXml(text2.slice(0,24)):'';
+  const size=t1.length>12?72:96;
+  const svg=`<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${st.bg1}"/><stop offset="1" stop-color="${st.bg2}"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#g)"/><circle cx="512" cy="512" r="380" fill="none" stroke="${st.fg}" stroke-width="6" opacity="0.6"/><text x="512" y="${t2?500:545}" font-family="DejaVu Sans, Arial, sans-serif" font-size="${size}" font-weight="bold" fill="${st.fg}" text-anchor="middle">${t1}</text>${t2?`<text x="512" y="610" font-family="DejaVu Sans, Arial, sans-serif" font-size="64" font-weight="bold" fill="${st.sub}" text-anchor="middle">${t2}</text>`:''}<text x="512" y="920" font-family="DejaVu Sans, Arial, sans-serif" font-size="36" fill="${st.sub}" opacity="0.8" text-anchor="middle">ZAHREELA-MD</text></svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+function gfxHandler(style){ return async (sock,msg,args,from)=>{ const text=args.join(' ').trim(); if(!text) return sock.sendMessage(from,{text: style===3||style===4 ? `Usage: .${style}gfx Naam1;Naam2` : `Usage: .${style}gfx <text>`},{quoted:msg}); try{ let img; if(style===3||style===4){ const [a,b]=text.split(';').map(x=>(x||'').trim()); if(!b) return sock.sendMessage(from,{text:`Eg .${style}gfx ZAHREELA;MD`},{quoted:msg}); img=await makeGfx(style,a,b); } else img=await makeGfx(style,text); await sock.sendMessage(from,{image:img,caption:`🎨 *${style}GFX*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ GFX nahi bana: '+e.message},{quoted:msg}); } }; }
+
 const commands = {
+  '1gfx': gfxHandler(1),
+  '2gfx': gfxHandler(2),
+  '3gfx': gfxHandler(3),
+  '4gfx': gfxHandler(4),
+  '5gfx': gfxHandler(5),
+  '6gfx': gfxHandler(6),
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
     // Owner section sirf owner ko dikhta hai
