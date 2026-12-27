@@ -511,8 +511,20 @@ const commands = {
     if (!target) return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}getpp 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}getpp likho.` }, { quoted: msg });
     try {
       let pic;
-      try { pic = await sock.profilePictureUrl(target, 'image'); }
-      catch (e1) { console.error('getpp image fail', target, e1.message); pic = await sock.profilePictureUrl(target, 'preview'); }
+      if (invite && typeof sock.groupInvitePicture === 'function') {
+        try { pic = await sock.groupInvitePicture({ jid: target, code: invite }, 'image'); } catch (e1) { console.error('getpp invite pic fail', e1.message); }
+      }
+      if (!pic && invite) {
+        try {
+          const res = await sock.query({ tag: 'iq', attrs: { target, to: 's.whatsapp.net', type: 'get', xmlns: 'w:profile:picture' }, content: [{ tag: 'picture', attrs: { type: 'image', query: 'url', code: invite } }] });
+          const child = (res.content || []).find((c) => c.tag === 'picture');
+          pic = child?.attrs?.url;
+        } catch (e1) { console.error('getpp invite raw fail', e1.message); }
+      }
+      if (!pic) {
+        try { pic = await sock.profilePictureUrl(target, 'image'); }
+        catch (e1) { console.error('getpp image fail', target, e1.message); pic = await sock.profilePictureUrl(target, 'preview'); }
+      }
       await sock.sendMessage(from, { image: { url: pic }, caption: target.endsWith('@g.us') ? '📸 *Group DP*' : `📸 *+${cleanNumber(target)}*` }, { quoted: msg });
     } catch (e) {
       console.error('getpp fail', target, e.message); await replyText(sock, from, target.endsWith('@g.us') ? '❌ Group ki DP nahi mili, group ki DP privacy par ho sakti hai ya DP hai hi nahi.' : '❌ Is user ki DP nahi mili, privacy lagi ho sakti hai ya DP hai hi nahi.', msg);
