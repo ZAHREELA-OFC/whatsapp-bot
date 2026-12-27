@@ -298,6 +298,7 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}ping\n` +
     `│ ➤ ${p}alive\n` +
     `│ ➤ ${p}fullpp\n` +
+    `│ ➤ ${p}getpp <number/link>\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
     `│ ➤ ${p}prefix null/reset\n` +
@@ -491,6 +492,28 @@ const commands = {
       await replyText(sock, from, '✅ Profile picture update ho gayi, full pic baghair crop ke.', msg);
     } catch (e) {
       await replyText(sock, from, '❌ Full PP fail: ' + e.message, msg);
+    }
+  },
+  async getpp(sock, msg, args, from, ctx) {
+    let target = null;
+    const invite = (args.join(' ').match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]+)/) || [])[1];
+    if (invite) {
+      try {
+        const info = await sock.groupGetInviteInfo(invite);
+        target = info?.id || null;
+      } catch (e) { target = null; }
+      if (!target) return replyText(sock, from, '❌ Group link se group nahi mila, link check karo.', msg);
+    }
+    const num = cleanNumber(args.join(''));
+    if (!target && isValidNumber(num)) target = num + '@s.whatsapp.net';
+    else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) target = bareJid(msg.key.remoteJidAlt) || bareJid(from);
+    else target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
+    if (!target) return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}getpp 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}getpp likho.` }, { quoted: msg });
+    try {
+      const pic = await sock.profilePictureUrl(target, 'image');
+      await sock.sendMessage(from, { image: { url: pic }, caption: target.endsWith('@g.us') ? '📸 *Group DP*' : `📸 *+${cleanNumber(target)}*` }, { quoted: msg });
+    } catch (e) {
+      await replyText(sock, from, '❌ Is user ki DP nahi mili, privacy lagi ho sakti hai ya DP hai hi nahi.', msg);
     }
   },
   async owner(sock, msg, args, from, ctx) {
