@@ -511,7 +511,14 @@ const commands = {
     if (!target) return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}getpp 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}getpp likho.` }, { quoted: msg });
     try {
       let pic;
-      if (invite && typeof sock.groupInvitePicture === 'function') {
+      if (invite) {
+        try {
+          const page = await (await fetch('https://chat.whatsapp.com/' + invite, { headers: { 'User-Agent': 'Mozilla/5.0' } })).text();
+          const m = page.match(/property="og:image" content="([^"]+)"/);
+          if (m) pic = m[1].replace(/&amp;/g, '&');
+        } catch (e1) { console.error('getpp invite page fail', e1.message); }
+      }
+      if (!pic && invite && typeof sock.groupInvitePicture === 'function') {
         try { pic = await sock.groupInvitePicture({ jid: target, code: invite }, 'image'); } catch (e1) { console.error('getpp invite pic fail', e1.message); }
       }
       if (!pic && invite) {
