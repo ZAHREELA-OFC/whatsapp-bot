@@ -510,10 +510,12 @@ const commands = {
     else if (!target) target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
     if (!target) return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}getpp 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}getpp likho.` }, { quoted: msg });
     try {
-      const pic = await sock.profilePictureUrl(target, 'image');
+      let pic;
+      try { pic = await sock.profilePictureUrl(target, 'image'); }
+      catch (e1) { console.error('getpp image fail', target, e1.message); pic = await sock.profilePictureUrl(target, 'preview'); }
       await sock.sendMessage(from, { image: { url: pic }, caption: target.endsWith('@g.us') ? '📸 *Group DP*' : `📸 *+${cleanNumber(target)}*` }, { quoted: msg });
     } catch (e) {
-      await replyText(sock, from, '❌ Is user ki DP nahi mili, privacy lagi ho sakti hai ya DP hai hi nahi.', msg);
+      console.error('getpp fail', target, e.message); await replyText(sock, from, target.endsWith('@g.us') ? '❌ Group ki DP nahi mili, group ki DP privacy par ho sakti hai ya DP hai hi nahi.' : '❌ Is user ki DP nahi mili, privacy lagi ho sakti hai ya DP hai hi nahi.', msg);
     }
   },
   async owner(sock, msg, args, from, ctx) {
