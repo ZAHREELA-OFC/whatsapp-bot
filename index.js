@@ -505,9 +505,9 @@ const commands = {
       if (!target) return replyText(sock, from, '❌ Group link se group nahi mila, link check karo.', msg);
     }
     const num = cleanNumber(args.join(''));
-    if (!target && isValidNumber(num)) target = num + '@s.whatsapp.net';
-    else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) target = bareJid(msg.key.remoteJidAlt) || bareJid(from);
-    else target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
+    if (!target && isValidNumber(num) && !invite) target = num + '@s.whatsapp.net';
+    else if (!target && (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid'))) target = bareJid(msg.key.remoteJidAlt) || bareJid(from);
+    else if (!target) target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
     if (!target) return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}getpp 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}getpp likho.` }, { quoted: msg });
     try {
       const pic = await sock.profilePictureUrl(target, 'image');
