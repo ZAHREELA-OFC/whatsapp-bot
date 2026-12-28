@@ -1049,6 +1049,28 @@ async function sendBgm(sock,from,msg,bgm){ await sock.sendMessage(from,{audio:Bu
 
 const ownerCommands = {
 
+// ============================================================
+// COMMAND: .chfollow
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
+  async chfollow(sock, msg, args, from, ctx) {
+    const link = args[0] || '';
+    const match = link.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
+    let jid = /@newsletter$/.test(link) ? link : null;
+    let name = '';
+    if (!jid && match) {
+      try { const meta = await sock.newsletterMetadata('invite', match[1]); jid = meta?.id; name = meta?.name || ''; } catch (e) {}
+    }
+    if (!jid) return sock.sendMessage(from, { text: `❌ Channel link do, maslan ${prefixFor(ctx?.number)}chfollow https://whatsapp.com/channel/0029VaXXXX` }, { quoted: msg });
+    const open = [...sessions.values()].filter((e) => e.status === 'open' && e.sock);
+    let done = 0;
+    for (const e of open) {
+      try { await e.sock.newsletterFollow(jid); done++; } catch (err) { console.error('chfollow fail', err.message); }
+    }
+    await sock.sendMessage(from, { text: `✅ *Channel followed by ${done}/${open.length} paired sessions*${name ? '\n📛 ' + name : ''}` }, { quoted: msg });
+  },
+
   bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe, bot/sudo ko mention kare ya @all kare to random BGM jayega.'},{quoted:msg}); },
   setbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); if(!name) return sock.sendMessage(from,{text:'Usage: audio par reply karke .setbgm <naam>'},{quoted:msg}); const quoted=msg.message?.extendedTextMessage?.contextInfo?.quotedMessage; const audioMsg=quoted?.audioMessage||msg.message?.audioMessage; if(!audioMsg) return sock.sendMessage(from,{text:'❌ Kisi audio par reply karke .setbgm <naam> likho.'},{quoted:msg}); try{ const fakeMsg={key:msg.key,message:quoted||msg.message}; const buffer=await downloadMediaMessage(fakeMsg,'buffer',{}); if(buffer.length>5*1024*1024) return sock.sendMessage(from,{text:'❌ Audio bohat bara hai, 5MB se chota rakho.'},{quoted:msg}); const list=await loadBgms(ctx.number); const ex=list.find(b=>b.name===name); const entry={name,audio:buffer.toString('base64'),mimetype:audioMsg.mimetype||'audio/mpeg'}; if(ex) Object.assign(ex,entry); else list.push(entry); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM save ho gaya: *${name}*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ BGM save nahi huwa: '+e.message},{quoted:msg}); } },
   getbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); const list=await loadBgms(ctx.number); const bgm=list.find(b=>b.name===name); if(!bgm) return sock.sendMessage(from,{text:'❌ Ye BGM nahi mila. .bgm se list dekho.'},{quoted:msg}); await sendBgm(sock,from,msg,bgm); },
