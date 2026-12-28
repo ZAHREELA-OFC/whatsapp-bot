@@ -1100,7 +1100,8 @@ async report(sock, msg, args, from, ctx) {
     } catch (e) { /* ignore */ }
     let reported = false;
     const reportErrors = [];
-    for (const target of candidates) {
+    const reportTargets = [...candidates].sort((a, b) => (b.endsWith('@lid') ? 1 : 0) - (a.endsWith('@lid') ? 1 : 0));
+    for (const target of reportTargets) {
       try {
         if (typeof sock.reportSpam === 'function') {
           await sock.reportSpam(target);
