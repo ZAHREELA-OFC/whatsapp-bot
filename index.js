@@ -1084,7 +1084,14 @@ async report(sock, msg, args, from, ctx) {
     if (!isValidNumber(num)) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}report 923001234567` }, { quoted: msg });
     }
-    const target = num + '@s.whatsapp.net';
+    let target = num + '@s.whatsapp.net';
+    try {
+      const [wa] = await sock.onWhatsApp(num);
+      if (!wa?.exists) {
+        return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
+      }
+      if (wa.jid) target = wa.jid;
+    } catch (e) { console.error('onWhatsApp fail', e.message); }
     let reported = false;
     try {
       if (typeof sock.reportSpam === 'function') {
@@ -1099,10 +1106,16 @@ async report(sock, msg, args, from, ctx) {
       reported = true;
     } catch (e) { console.error('report fail', e.message); }
     try {
-      await sock.updateBlockStatus(target, 'block');
+      try {
+        await sock.updateBlockStatus(target, 'block');
+      } catch (e1) {
+        const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(num + '@s.whatsapp.net').catch(() => null);
+        if (!lid || lid === target) throw e1;
+        await sock.updateBlockStatus(lid, 'block');
+      }
       await sock.sendMessage(from, { text: reported ? `🚨 Report (spam) + block ho gaya: +${num}` : `🚫 Block ho gaya: +${num}\n⚠️ Report fail ho gaya, WhatsApp app se report kar lo.` }, { quoted: msg });
     } catch (e) {
-      await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}` }, { quoted: msg });
+      await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}${reported ? ' (report ho gaya tha)' : ''}` }, { quoted: msg });
     }
   },
   bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe, bot/sudo ko mention kare ya @all kare to random BGM jayega.'},{quoted:msg}); },
