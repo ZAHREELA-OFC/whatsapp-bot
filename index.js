@@ -323,7 +323,7 @@ function menuText(showOwner = false, number) {
     `╭─「 ⬇️ *DOWNLOADER* 」─╮\n` +
     `│ ➤ ${p}yt <link/naam>\n` +
     `│ ➤ ${p}yta <link/naam>\n` +
-    `│ ➤ ${p}tiktok <link>\n` +
+    `│ ➤ ${p}tt <link>\n` +
     `│ ➤ ${p}sticker\n` +
     `│ ➤ ${p}take <naam/caption>\n` +
     `╰─────────────────╯\n\n` +
@@ -434,6 +434,12 @@ function targetJids(msg, args) {
 
 
 const commands = {
+
+// ============================================================
+// COMMAND: .menu
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
     // Owner section sirf owner ko dikhta hai
@@ -446,9 +452,32 @@ const commands = {
     }
   },
 
+// ============================================================
+// COMMAND: .join
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async join(sock,msg,args,from){ const link=args[0]||''; const m=link.match(/chat\.whatsapp\.com\/([A-Za-z0-9]+)/); if(!m) return sock.sendMessage(from,{text:'❌ Group link do: .join <link>'},{quoted:msg}); try{ await sock.groupAcceptInvite(m[1]); await sock.sendMessage(from,{text:'✅ Group join ho gaya'},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Join fail: '+e.message},{quoted:msg}); } },
+
+// ============================================================
+// COMMAND: .left
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async left(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ await sock.groupLeave(from); }catch(e){ await sock.sendMessage(from,{text:'❌ Left fail: '+e.message},{quoted:msg}); } },
+
+// ============================================================
+// COMMAND: .invite
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async invite(sock,msg,args,from){ if(!from.endsWith('@g.us')) return sock.sendMessage(from,{text:'❌ Ye command group mein chalao'},{quoted:msg}); try{ const code=await sock.groupInviteCode(from); await sock.sendMessage(from,{text:'🔗 https://chat.whatsapp.com/'+code},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ Admin nahi hoon, link nahi mil sakta'},{quoted:msg}); } },
+
+// ============================================================
+// COMMAND: .prefix
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async prefix(sock, msg, args, from, ctx) {
     const number = ctx?.number;
     const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
@@ -463,15 +492,33 @@ const commands = {
     console.log('prefix set', number, JSON.stringify(next), 'saved', saved);
     await sock.sendMessage(from, { text: `✅ Is session ka prefix: *${next === '' ? 'null (baghair prefix)' : next}*${saved ? '\nSave ho gaya hai, bot restart ho to bhi yehi rahega.' : '\n⚠️ Prefix lag gaya hai lekin save nahi huwa, restart par purana aa sakta hai.'}` }, { quoted: msg });
   },
+
+// ============================================================
+// COMMAND: .ping
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async ping(sock, msg, args, from) {
     const start = Date.now();
     await replyText(sock, from, '🏓 Pong!', msg);
     const ms = Date.now() - start;
     await replyText(sock, from, `⚡ Speed: ${ms}ms`, msg);
   },
+
+// ============================================================
+// COMMAND: .alive
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async alive(sock, msg, args, from) {
     await replyText(sock, from, `✅ *${BOT_NAME} is alive and running!*\n👑 Owner: ${OWNER_NAME}`, msg);
   },
+
+// ============================================================
+// COMMAND: .fullpp
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async fullpp(sock, msg, args, from, ctx) {
     const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(ctx?.number));
     if (!msg.key.fromMe && !ctx?.isOwner && !isSudo) return;
@@ -494,6 +541,12 @@ const commands = {
       await replyText(sock, from, '❌ Full PP fail: ' + e.message, msg);
     }
   },
+
+// ============================================================
+// COMMAND: .getpp
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async getpp(sock, msg, args, from, ctx) {
     let target = null;
     const invite = (args.join(' ').match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]+)/) || [])[1];
@@ -537,6 +590,12 @@ const commands = {
       console.error('getpp fail', target, e.message); await replyText(sock, from, target.endsWith('@g.us') ? '❌ Group ki DP nahi mili, group ki DP privacy par ho sakti hai ya DP hai hi nahi.' : '❌ Is user ki DP nahi mili, privacy lagi ho sakti hai ya DP hai hi nahi.', msg);
     }
   },
+
+// ============================================================
+// COMMAND: .owner
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async owner(sock, msg, args, from, ctx) {
     const number = ctx?.number || cleanNumber(sock.user?.id || '');
     const name = sock.user?.name || sock.user?.verifiedName || number;
@@ -560,6 +619,12 @@ const commands = {
 
   // .block <number> — diya hua number block karo
   // .block (kisi user ki chat main) — wahi user block ho jayega
+
+// ============================================================
+// COMMAND: .block
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async block(sock, msg, args, from, ctx) {
     let target = null;
     const num = cleanNumber(args.join(''));
@@ -592,6 +657,12 @@ const commands = {
   },
 
   // -------- Group commands --------
+
+// ============================================================
+// COMMAND: .tagall
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async tagall(sock, msg, args, from) {
     const ctx = await requireGroupAdmin(sock, msg, from);
     if (!ctx) return;
@@ -600,6 +671,12 @@ const commands = {
     const lines = members.map((id) => `@${id.split('@')[0]}`).join('\n');
     await sock.sendMessage(from, { text: `${header}\n\n${lines}`, mentions: members });
   },
+
+// ============================================================
+// COMMAND: .hidetag
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async hidetag(sock, msg, args, from) {
     const ctx = await requireGroupAdmin(sock, msg, from);
     if (!ctx) return;
@@ -609,6 +686,12 @@ const commands = {
   },
   // .kick — admin kisi ke message par reply karke likhe to wo kick ho jaye.
   // Bot user admin na ho (ya likhne wala admin na ho) to koi reply nahi jayega.
+
+// ============================================================
+// COMMAND: .kick
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async kick(sock, msg, args, from) {
     if (!from.endsWith('@g.us')) return;
     try {
@@ -622,6 +705,12 @@ const commands = {
       await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ko group se nikal diya.`, mentions: targets });
     } catch (e) { /* fail ho to bhi khamoshi */ }
   },
+
+// ============================================================
+// COMMAND: .add
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async add(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
@@ -638,6 +727,12 @@ const commands = {
       await sock.sendMessage(from, { text: `⚠️ @${num} add nahi ho saka (privacy settings ho sakti hain). Invite link bhej do.`, mentions: [jid] });
     }
   },
+
+// ============================================================
+// COMMAND: .promote
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async promote(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
@@ -648,6 +743,12 @@ const commands = {
     await sock.groupParticipantsUpdate(from, targets, 'promote');
     await sock.sendMessage(from, { text: `👑 ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} ab admin hai.`, mentions: targets });
   },
+
+// ============================================================
+// COMMAND: .demote
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async demote(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
@@ -658,6 +759,12 @@ const commands = {
     await sock.groupParticipantsUpdate(from, targets, 'demote');
     await sock.sendMessage(from, { text: `✅ ${targets.map((t) => '@' + t.split('@')[0]).join(', ')} se admin hata diya.`, mentions: targets });
   },
+
+// ============================================================
+// COMMAND: .antilink
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async antilink(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
@@ -671,12 +778,23 @@ const commands = {
     await sock.sendMessage(from, { text: arg === 'on' ? '🔗✅ Antilink ON — ab group main link bhejne par message delete ho jayega.' : '🔗❌ Antilink OFF kar diya.' }, { quoted: msg });
   },
 
+// ============================================================
+// COMMAND: .lock
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async lock(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
     try { await sock.groupSettingUpdate(from, 'announcement'); await replyText(sock, from, '*Group locked*🔒', msg); }
     catch(e){ await replyText(sock, from, '❌ Lock fail: ' + e.message, msg); }
   },
+
+// ============================================================
+// COMMAND: .unlock
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async unlock(sock, msg, args, from, ctx) {
     const gctx = await requireGroupAdmin(sock, msg, from);
     if (!gctx) return;
@@ -685,6 +803,12 @@ const commands = {
   },
 
   // -------- AI chat (ChatGPT) --------
+
+// ============================================================
+// COMMAND: .ai
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async ai(sock, msg, args, from, ctx) {
     const question = args.join(' ').trim();
     if (!question) {
@@ -720,16 +844,34 @@ const commands = {
   },
 
   // -------- Downloader --------
+
+// ============================================================
+// COMMAND: .yt
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async yt(sock, msg, args, from, ctx) {
     await downloadYouTube(sock, msg, args, from, false, ctx);
   },
+
+// ============================================================
+// COMMAND: .yta
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async yta(sock, msg, args, from, ctx) {
     await downloadYouTube(sock, msg, args, from, true, ctx);
   },
-  async tiktok(sock, msg, args, from, ctx) {
+
+// ============================================================
+// COMMAND: .tt
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
+  async tt(sock, msg, args, from, ctx) {
     const url = (args.join(' ').match(/https?:\/\/\S+/) || [])[0];
     if (!url || !/tiktok\.com/.test(url)) {
-      return sock.sendMessage(from, { text: `❌ TikTok link do, maslan ${prefixFor(ctx?.number)}tiktok https://vt.tiktok.com/xxxx` }, { quoted: msg });
+      return sock.sendMessage(from, { text: `❌ TikTok link do, maslan ${prefixFor(ctx?.number)}tt https://vt.tiktok.com/xxxx` }, { quoted: msg });
     }
     await sock.sendMessage(from, { text: '⏳ TikTok video download ho rahi hai...' }, { quoted: msg });
     try {
@@ -748,6 +890,12 @@ const commands = {
   },
 
   // -------- Sticker maker --------
+
+// ============================================================
+// COMMAND: .sticker
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async sticker(sock, msg, args, from, ctx) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
@@ -769,6 +917,12 @@ const commands = {
 
   // -------- Take: sticker par apna naam (pack/author) lagao --------
   // Use: sticker par reply karke .take <pack naam> ya .take <pack>|<author>
+
+// ============================================================
+// COMMAND: .take
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async take(sock, msg, args, from, ctx) {
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const videoMsg = quoted?.videoMessage;
@@ -985,6 +1139,12 @@ const ownerCommands = {
 
   // .chreact <channel post link> [emoji]
   // Sab connected users us channel post par react karte hain
+
+// ============================================================
+// COMMAND: .chreact
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
   async chreact(sock, msg, args, from, ctx) {
     const link = args[0] || '';
     const emoji = args[1] || '❤️';
