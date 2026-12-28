@@ -629,20 +629,40 @@ const commands = {
     let target = null;
     const num = cleanNumber(args.join(''));
     if (isValidNumber(num)) {
-      target = num + '@s.whatsapp.net';
+      // Number ko pehle onWhatsApp se resolve karo taake sahi phone JID mile;
+      // LID JID par direct block/unblock bad-request deta hai
+      try {
+        const [wa] = await sock.onWhatsApp(num);
+        if (wa && wa.exists === false) {
+          return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
+        }
+        target = [bareJid(wa?.jid), num + '@s.whatsapp.net'].find((j) => j && j.endsWith('@s.whatsapp.net'));
+      } catch (e) {
+        target = num + '@s.whatsapp.net';
+      }
     } else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) {
-      // Private chat wala user — LID chat main phone JID alt field main hota hai
-      target = bareJid(msg.key.remoteJidAlt) || bareJid(from);
+      // Private chat wala user — LID chat main phone JID alt fields main hota hai
+      target = [msg.key.remoteJidAlt, msg.key.participantAlt, from].map(bareJid).find((j) => j && j.endsWith('@s.whatsapp.net')) || bareJid(from);
     } else {
       target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
+      if (target && target.endsWith('@lid')) {
+        // Reply/mention target LID hai — participantAlt/remoteJidAlt se phone JID nikalo
+        const contextInfo = msg.message?.extendedTextMessage?.contextInfo;
+        const alts = [contextInfo?.participantAlt, contextInfo?.remoteJidAlt, senderIds(msg).includes(target) ? msg.key.participantAlt : null, from.endsWith('@lid') ? msg.key.remoteJidAlt : null].map(bareJid);
+        target = alts.find((j) => j && j.endsWith('@s.whatsapp.net')) || target;
+      }
       // Group main quoted/mentioned banda LID ho to group list se phone JID nikalo
       if (target && target.endsWith('@lid') && from.endsWith('@g.us')) {
         try {
           const meta = await sock.groupMetadata(from);
           const person = meta.participants.find((p) => participantIds(p).includes(target));
-          if (person?.jid) target = bareJid(person.jid);
-        } catch (e) { /* LID par hi try hoga */ }
+          if (person) target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
+        } catch (e) { /* phone JID na mile to neeche error jayega */ }
       }
+    }
+    if (target && target.endsWith('@lid')) {
+      // LID par direct block/unblock nahi karna — bad-request aata hai
+      return sock.sendMessage(from, { text: '❌ Is user ka phone number nahi mila, LID par ye command nahi chal sakti. Number likh kar try karo, maslan 923001234567.' }, { quoted: msg });
     }
     if (!target) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}block 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}block likho.` }, { quoted: msg });
@@ -653,6 +673,64 @@ const commands = {
       await sock.sendMessage(from, { text: `🚫 Block ho gaya: ${label}` }, { quoted: msg });
     } catch (e) {
       await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}` }, { quoted: msg });
+    }
+  },
+
+  // .unblock <number> — diya hua number unblock karo
+  // .unblock (kisi user ki chat main) — wahi user unblock ho jayega
+// ============================================================
+// COMMAND: .unblock
+// Is command ko hatana ho to is heading se lekar is command
+// ke band honay walay }, tak ka code remove kar do.
+// ============================================================
+  async unblock(sock, msg, args, from, ctx) {
+    let target = null;
+    const num = cleanNumber(args.join(''));
+    if (isValidNumber(num)) {
+      // Number ko pehle onWhatsApp se resolve karo taake sahi phone JID mile;
+      // LID JID par direct block/unblock bad-request deta hai
+      try {
+        const [wa] = await sock.onWhatsApp(num);
+        if (wa && wa.exists === false) {
+          return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
+        }
+        target = [bareJid(wa?.jid), num + '@s.whatsapp.net'].find((j) => j && j.endsWith('@s.whatsapp.net'));
+      } catch (e) {
+        target = num + '@s.whatsapp.net';
+      }
+    } else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) {
+      // Private chat wala user — LID chat main phone JID alt fields main hota hai
+      target = [msg.key.remoteJidAlt, msg.key.participantAlt, from].map(bareJid).find((j) => j && j.endsWith('@s.whatsapp.net')) || bareJid(from);
+    } else {
+      target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
+      if (target && target.endsWith('@lid')) {
+        // Reply/mention target LID hai — participantAlt/remoteJidAlt se phone JID nikalo
+        const contextInfo = msg.message?.extendedTextMessage?.contextInfo;
+        const alts = [contextInfo?.participantAlt, contextInfo?.remoteJidAlt, senderIds(msg).includes(target) ? msg.key.participantAlt : null, from.endsWith('@lid') ? msg.key.remoteJidAlt : null].map(bareJid);
+        target = alts.find((j) => j && j.endsWith('@s.whatsapp.net')) || target;
+      }
+      // Group main quoted/mentioned banda LID ho to group list se phone JID nikalo
+      if (target && target.endsWith('@lid') && from.endsWith('@g.us')) {
+        try {
+          const meta = await sock.groupMetadata(from);
+          const person = meta.participants.find((p) => participantIds(p).includes(target));
+          if (person) target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
+        } catch (e) { /* phone JID na mile to neeche error jayega */ }
+      }
+    }
+    if (target && target.endsWith('@lid')) {
+      // LID par direct block/unblock nahi karna — bad-request aata hai
+      return sock.sendMessage(from, { text: '❌ Is user ka phone number nahi mila, LID par ye command nahi chal sakti. Number likh kar try karo, maslan 923001234567.' }, { quoted: msg });
+    }
+    if (!target) {
+      return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}unblock 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}unblock likho.` }, { quoted: msg });
+    }
+    try {
+      await sock.updateBlockStatus(target, 'unblock');
+      const label = target.endsWith('@s.whatsapp.net') ? `+${target.split('@')[0]}` : 'ye user';
+      await sock.sendMessage(from, { text: `✅ Unblock ho gaya: ${label}` }, { quoted: msg });
+    } catch (e) {
+      await sock.sendMessage(from, { text: `❌ Unblock fail: ${e.message}` }, { quoted: msg });
     }
   },
 
