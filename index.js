@@ -1108,7 +1108,7 @@ async report(sock, msg, args, from, ctx) {
           await sock.query({
             tag: 'iq',
             attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'spam' },
-            content: [{ tag: 'spam_list', attrs: {}, content: [{ tag: 'user', attrs: { jid: target } }] }],
+            content: [{ tag: 'spam_list', attrs: { jid: target, spam_flow: 'chat' } }],
           });
         }
         reported = true;
@@ -1117,12 +1117,25 @@ async report(sock, msg, args, from, ctx) {
     }
     let blocked = false;
     const blockErrors = [];
-    for (const target of candidates) {
+    const lidJid = candidates.find((c) => c.endsWith('@lid'));
+    if (lidJid) {
       try {
-        await sock.updateBlockStatus(target, 'block');
+        await sock.query({
+          tag: 'iq',
+          attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'blocklist' },
+          content: [{ tag: 'item', attrs: { action: 'block', jid: lidJid, pn_jid: pnJid } }],
+        });
         blocked = true;
-        break;
-      } catch (e) { blockErrors.push(`${target.split('@')[1]}: ${e.message}`); }
+      } catch (e) { blockErrors.push(`lid+pn: ${e.message}`); }
+    }
+    if (!blocked) {
+      for (const target of candidates) {
+        try {
+          await sock.updateBlockStatus(target, 'block');
+          blocked = true;
+          break;
+        } catch (e) { blockErrors.push(`${target.split('@')[1]}: ${e.message}`); }
+      }
     }
     const lines = [
       reported ? `🚨 Report ho gaya: +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
