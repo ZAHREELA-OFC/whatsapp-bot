@@ -1077,46 +1077,58 @@ const ownerCommands = {
   // ke band honay walay }, tak ka code remove kar do.
   // ============================================================
 async report(sock, msg, args, from, ctx) {
-    // Sirf master owner (923496399130) — jis session ki chat main command aaye,
+    // Sirf master owner — jis session ki chat main command aaye,
     // sirf wahi session report + block karega, baqi paired users nahi.
     if (!ctx?.isOwner) return;
     const num = cleanNumber(args.join(''));
     if (!isValidNumber(num)) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}report 923001234567` }, { quoted: msg });
     }
-    let target = num + '@s.whatsapp.net';
+    const pnJid = num + '@s.whatsapp.net';
+    const candidates = [pnJid];
     try {
       const [wa] = await sock.onWhatsApp(num);
       if (!wa?.exists) {
         return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
       }
-      if (wa.jid) target = wa.jid;
+      if (wa.jid && !candidates.includes(wa.jid)) candidates.push(wa.jid);
+      if (wa.lid && !candidates.includes(wa.lid)) candidates.push(wa.lid);
     } catch (e) { console.error('onWhatsApp fail', e.message); }
+    try {
+      const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(pnJid).catch(() => null);
+      if (lid && !candidates.includes(lid)) candidates.push(lid);
+    } catch (e) { /* ignore */ }
     let reported = false;
-    try {
-      if (typeof sock.reportSpam === 'function') {
-        await sock.reportSpam(target);
-      } else {
-        await sock.query({
-          tag: 'iq',
-          attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'spam' },
-          content: [{ tag: 'spam_list', attrs: {}, content: [{ tag: 'user', attrs: { jid: target } }] }],
-        });
-      }
-      reported = true;
-    } catch (e) { console.error('report fail', e.message); }
-    try {
+    const reportErrors = [];
+    for (const target of candidates) {
+      try {
+        if (typeof sock.reportSpam === 'function') {
+          await sock.reportSpam(target);
+        } else {
+          await sock.query({
+            tag: 'iq',
+            attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'spam' },
+            content: [{ tag: 'spam_list', attrs: {}, content: [{ tag: 'user', attrs: { jid: target } }] }],
+          });
+        }
+        reported = true;
+        break;
+      } catch (e) { reportErrors.push(`${target.split('@')[1]}: ${e.message}`); }
+    }
+    let blocked = false;
+    const blockErrors = [];
+    for (const target of candidates) {
       try {
         await sock.updateBlockStatus(target, 'block');
-      } catch (e1) {
-        const lid = await sock.signalRepository?.lidMapping?.getLIDForPN?.(num + '@s.whatsapp.net').catch(() => null);
-        if (!lid || lid === target) throw e1;
-        await sock.updateBlockStatus(lid, 'block');
-      }
-      await sock.sendMessage(from, { text: reported ? `🚨 Report (spam) + block ho gaya: +${num}` : `🚫 Block ho gaya: +${num}\n⚠️ Report fail ho gaya, WhatsApp app se report kar lo.` }, { quoted: msg });
-    } catch (e) {
-      await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}${reported ? ' (report ho gaya tha)' : ''}` }, { quoted: msg });
+        blocked = true;
+        break;
+      } catch (e) { blockErrors.push(`${target.split('@')[1]}: ${e.message}`); }
     }
+    const lines = [
+      reported ? `🚨 Report ho gaya: +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
+      blocked ? `🚫 Block ho gaya: +${num}` : `❌ Block fail (${blockErrors.join(' | ') || 'unknown'})`,
+    ];
+    await sock.sendMessage(from, { text: lines.join('\n') }, { quoted: msg });
   },
   bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe, bot/sudo ko mention kare ya @all kare to random BGM jayega.'},{quoted:msg}); },
   setbgm: async (sock,msg,args,from,ctx)=>{ const name=args.join(' ').trim().toLowerCase(); if(!name) return sock.sendMessage(from,{text:'Usage: audio par reply karke .setbgm <naam>'},{quoted:msg}); const quoted=msg.message?.extendedTextMessage?.contextInfo?.quotedMessage; const audioMsg=quoted?.audioMessage||msg.message?.audioMessage; if(!audioMsg) return sock.sendMessage(from,{text:'❌ Kisi audio par reply karke .setbgm <naam> likho.'},{quoted:msg}); try{ const fakeMsg={key:msg.key,message:quoted||msg.message}; const buffer=await downloadMediaMessage(fakeMsg,'buffer',{}); if(buffer.length>5*1024*1024) return sock.sendMessage(from,{text:'❌ Audio bohat bara hai, 5MB se chota rakho.'},{quoted:msg}); const list=await loadBgms(ctx.number); const ex=list.find(b=>b.name===name); const entry={name,audio:buffer.toString('base64'),mimetype:audioMsg.mimetype||'audio/mpeg'}; if(ex) Object.assign(ex,entry); else list.push(entry); await saveBgms(ctx.number); await sock.sendMessage(from,{text:`✅ BGM save ho gaya: *${name}*`},{quoted:msg}); }catch(e){ await sock.sendMessage(from,{text:'❌ BGM save nahi huwa: '+e.message},{quoted:msg}); } },
