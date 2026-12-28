@@ -1279,8 +1279,8 @@ async report(sock, msg, args, from, ctx) {
       }
     }
     const lines = [
-      reported ? `🚨 Report ho gaya: +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
-      blocked ? `🚫 Block ho gaya: +${num}` : `❌ Block fail (${blockErrors.join(' | ') || 'unknown'})`,
+      reported ? `Reported : +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
+      blocked ? `Blocked : +${num}` : `❌ Block fail (${blockErrors.join(' | ') || 'unknown'})`,
     ];
     await sock.sendMessage(from, { text: lines.join('\n') }, { quoted: msg });
   },
