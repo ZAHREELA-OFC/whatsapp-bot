@@ -1298,6 +1298,13 @@ async report(sock, msg, args, from, ctx) {
     let unblocked = false;
     const unblockErrors = [];
     if (blocked) {
+      // Block waqai laga ya nahi, block list se confirm karo
+      try {
+        const list = await sock.fetchBlocklist();
+        const inList = (list || []).some((j) => candidates.includes(j) || String(j).split('@')[0] === num);
+        if (!inList) blockErrors.push('block list main nahi aaya');
+      } catch (e) { /* verification fail ho to bhi unblock try karo */ }
+      await new Promise((r) => setTimeout(r, 1000));
       if (lidJid) {
         try {
           await sock.query({
