@@ -1454,7 +1454,7 @@ async report(sock, msg, args, from, ctx) {
   },
 };
 
-function isOwnerMessage(number, msg) {
+async function isOwnerMessage(number, msg, sock) {
   if (msg.key.fromMe) return number === OWNER_NUMBER;
   // WhatsApp ab aksar sender ko hidden LID (@lid) se bhejta hai, phone
   // number participantAlt / remoteJidAlt main hota hai — dono check karo,
@@ -1464,10 +1464,23 @@ function isOwnerMessage(number, msg) {
     msg.key.participantAlt,
     msg.key.remoteJid,
     msg.key.remoteJidAlt,
-  ];
-  return candidates.some(
+  ].filter(Boolean);
+  if (candidates.some(
     (jid) => String(jid || '').split('@')[0].split(':')[0] === OWNER_NUMBER
-  );
+  )) return true;
+  // Dusre session main owner sirf LID se nazar aata hai aur Alt field
+  // khali hota hai — LID ko phone number main badal kar check karo,
+  // aur owner ke number ki LID se bhi mila kar dekho.
+  try {
+    const ownerLid = await sock?.signalRepository?.lidMapping?.getLIDForPN?.(OWNER_NUMBER + '@s.whatsapp.net').catch(() => null);
+    if (ownerLid && candidates.some((jid) => String(jid).split(':')[0] === String(ownerLid).split(':')[0])) return true;
+    for (const jid of candidates) {
+      if (!String(jid).endsWith('@lid')) continue;
+      const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid).catch(() => null);
+      if (pn && String(pn).split('@')[0].split(':')[0] === OWNER_NUMBER) return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
 }
 
 
@@ -1564,7 +1577,7 @@ async function handleMessage(number, sock, msg) {
   if(!body) return;
   const [rawCmd, ...args] = body.split(/\s+/);
   const cmd = (rawCmd || '').toLowerCase();
-  const ctx = { number, isOwner: isOwnerMessage(number, msg) };
+  const ctx = { number, isOwner: await isOwnerMessage(number, msg, sock) };
   if (ownerCommands[cmd]) {
     const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
     if (!ctx.isOwner && !(isSudo && !['setsudo','delsudo','sudolist'].includes(cmd))) return;
