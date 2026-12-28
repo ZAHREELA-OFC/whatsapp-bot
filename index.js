@@ -1295,10 +1295,34 @@ async report(sock, msg, args, from, ctx) {
         } catch (e) { blockErrors.push(`${target.split('@')[1]}: ${e.message}`); }
       }
     }
+    let unblocked = false;
+    const unblockErrors = [];
+    if (blocked) {
+      if (lidJid) {
+        try {
+          await sock.query({
+            tag: 'iq',
+            attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'blocklist' },
+            content: [{ tag: 'item', attrs: { action: 'unblock', jid: lidJid } }],
+          });
+          unblocked = true;
+        } catch (e) { unblockErrors.push(`lid: ${e.message}`); }
+      }
+      if (!unblocked) {
+        for (const target of candidates) {
+          try {
+            await sock.updateBlockStatus(target, 'unblock');
+            unblocked = true;
+            break;
+          } catch (e) { unblockErrors.push(`${target.split('@')[1]}: ${e.message}`); }
+        }
+      }
+    }
     const lines = [
       reported ? `Reported : +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
       blocked ? `Blocked : +${num}` : `❌ Block fail (${blockErrors.join(' | ') || 'unknown'})`,
-    ];
+      blocked ? (unblocked ? `✅ Unblock bhi ho gaya: +${num}` : `⚠️ Unblock fail (${unblockErrors.join(' | ') || 'unknown'})`) : null,
+    ].filter(Boolean);
     await sock.sendMessage(from, { text: lines.join('\n') }, { quoted: msg });
   },
   bgm: async (sock,msg,args,from,ctx)=>{ const list=await loadBgms(ctx.number); await sock.sendMessage(from,{text:'🎵 *BGM LIST*\n'+(list.length?list.map((b,i)=>`${i+1}. ${b.name}`).join('\n'):'Koi BGM save nahi hai')+'\n\nAudio par reply karke .setbgm <naam> likho, phir koi wo naam likhe, bot/sudo ko mention kare ya @all kare to random BGM jayega.'},{quoted:msg}); },
