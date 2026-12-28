@@ -444,7 +444,7 @@ const commands = {
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
     // Owner section sirf owner ko dikhta hai
-    const text = menuText(!!ctx?.isOwner, ctx?.number);
+    const text = menuText(!!(ctx?.isOwner || ctx?.isSudo), ctx?.number);
     try {
       const logo = fs.readFileSync(LOGO_PATH);
       await sock.sendMessage(from, { image: logo, caption: text }, { quoted: msg });
@@ -481,7 +481,7 @@ const commands = {
 // ============================================================
   async prefix(sock, msg, args, from, ctx) {
     const number = ctx?.number;
-    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
+    const isSudo = ctx?.isSudo || sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
     if (!msg.key.fromMe && !ctx?.isOwner && !isSudo) return;
     const current = prefixFor(number);
     const a = (args[0] || '').toLowerCase();
@@ -521,7 +521,7 @@ const commands = {
 // ke band honay walay }, tak ka code remove kar do.
 // ============================================================
   async fullpp(sock, msg, args, from, ctx) {
-    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(ctx?.number));
+    const isSudo = ctx?.isSudo || sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(ctx?.number));
     if (!msg.key.fromMe && !ctx?.isOwner && !isSudo) return;
     const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
     const imageMsg = msg.message?.imageMessage || quoted?.imageMessage;
@@ -1461,36 +1461,59 @@ async report(sock, msg, args, from, ctx) {
   },
 };
 
-async function isOwnerMessage(number, msg, sock) {
-  if (msg.key.fromMe) return number === OWNER_NUMBER;
-  // WhatsApp ab aksar sender ko hidden LID (@lid) se bhejta hai, phone
-  // number participantAlt / remoteJidAlt main hota hai — dono check karo,
-  // warna owner ki apni command bhi chup chaap ignore ho jayegi.
-  const candidates = [
-    msg.key.participant,
-    msg.key.participantAlt,
-    msg.key.remoteJid,
-    msg.key.remoteJidAlt,
-  ].filter(Boolean);
-  if (candidates.some(
-    (jid) => String(jid || '').split('@')[0].split(':')[0] === OWNER_NUMBER
-  )) return true;
-  // Dusre session main owner sirf LID se nazar aata hai aur Alt field
-  // khali hota hai — LID ko phone number main badal kar check karo,
-  // aur owner ke number ki LID se bhi mila kar dekho.
-  try {
-    const ownerLid = await sock?.signalRepository?.lidMapping?.getLIDForPN?.(OWNER_NUMBER + '@s.whatsapp.net').catch(() => null);
-    if (ownerLid && candidates.some((jid) => String(jid).split(':')[0] === String(ownerLid).split(':')[0])) return true;
-    for (const jid of candidates) {
-      if (!String(jid).endsWith('@lid')) continue;
-      const pn = await sock?.signalRepository?.lidMapping?.getPNForLID?.(jid).catch(() => null);
-      if (pn && String(pn).split('@')[0].split(':')[0] === OWNER_NUMBER) return true;
-    }
-  } catch (e) { /* ignore */ }
-  return false;
+async function lidMappingCall(sock, method, arg) {
+  // Har mapping call alag safe rakho: ek fail ho to dusri check na ruke
+  try { return await sock?.signalRepository?.lidMapping?.[method]?.(arg); } catch (e) { return null; }
 }
-
-
+async function senderPhoneNumbers(sock, msg) {
+  // Sender aksar LID (@lid) se aata hai, phone Alt fields main hota hai —
+  // participantAlt, remoteJidAlt, participant, remoteJid sab check karo
+  const candidates = [
+    msg.key.participantAlt,
+    msg.key.remoteJidAlt,
+    msg.key.participantPn,
+    msg.key.remoteJidPn,
+    msg.key.participant,
+    msg.key.remoteJid,
+  ].map(bareJid).filter(Boolean);
+  const numbers = new Set();
+  for (const jid of candidates) {
+    if (jid.endsWith('@s.whatsapp.net')) numbers.add(jid.split('@')[0]);
+  }
+  for (const jid of candidates) {
+    if (!jid.endsWith('@lid')) continue;
+    // Sirf LID mila hai — signal repository mapping se phone number lo
+    const pn = await lidMappingCall(sock, 'getPNForLID', jid);
+    const pnJid = bareJid(pn);
+    if (pnJid && pnJid.endsWith('@s.whatsapp.net')) numbers.add(pnJid.split('@')[0]);
+    else if (pn && isValidNumber(cleanNumber(pn))) numbers.add(cleanNumber(pn));
+  }
+  return { candidates, numbers: [...numbers] };
+}
+async function isOwnerOrSudoMessage(number, msg, sock) {
+  if (msg.key.fromMe) {
+    return { isOwner: number === OWNER_NUMBER, isSudo: sudoList.includes(number), numbers: [number] };
+  }
+  const { candidates, numbers } = await senderPhoneNumbers(sock, msg);
+  let isOwner = numbers.includes(OWNER_NUMBER);
+  let isSudo = numbers.some((n) => sudoList.includes(n));
+  if (!isOwner || !isSudo) {
+    // Phone na mile to owner/sudo number ki LID se sender LID mila kar dekho
+    const wanted = [...(isOwner ? [] : [OWNER_NUMBER]), ...(isSudo ? [] : sudoList)];
+    for (const num of wanted) {
+      const lid = await lidMappingCall(sock, 'getLIDForPN', num + '@s.whatsapp.net');
+      const lidJid = bareJid(lid) || (lid && cleanNumber(lid) ? cleanNumber(lid) + '@lid' : null);
+      if (lidJid && candidates.includes(lidJid)) {
+        if (num === OWNER_NUMBER) isOwner = true;
+        else isSudo = true;
+      }
+    }
+  }
+  return { isOwner, isSudo, numbers };
+}
+async function isOwnerMessage(number, msg, sock) {
+  return (await isOwnerOrSudoMessage(number, msg, sock)).isOwner;
+}
 let chatbotOn = true;
 (async()=>{ try{ const col=await getMongoCol(); const d=col&&await col.findOne({_id:'chatbotOn'}); if(d) chatbotOn=!!d.value; }catch(e){} })();
 const chatbotHistory = new Map();
@@ -1584,9 +1607,10 @@ async function handleMessage(number, sock, msg) {
   if(!body) return;
   const [rawCmd, ...args] = body.split(/\s+/);
   const cmd = (rawCmd || '').toLowerCase();
-  const ctx = { number, isOwner: await isOwnerMessage(number, msg, sock) };
+  const identity = await isOwnerOrSudoMessage(number, msg, sock);
+  const ctx = { number, isOwner: identity.isOwner, isSudo: identity.isSudo, senderNumbers: identity.numbers };
   if (ownerCommands[cmd]) {
-    const isSudo = sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
+    const isSudo = ctx?.isSudo || sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
     if (!ctx.isOwner && !(isSudo && !['setsudo','delsudo','sudolist'].includes(cmd))) return;
     await ownerCommands[cmd](sock, msg, args, from, ctx);
     return;
