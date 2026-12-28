@@ -628,47 +628,78 @@ const commands = {
   async block(sock, msg, args, from, ctx) {
     let target = null;
     const num = cleanNumber(args.join(''));
+    let lidTarget = null;
     if (isValidNumber(num)) {
-      // Number ko pehle onWhatsApp se resolve karo taake sahi phone JID mile;
-      // LID JID par direct block/unblock bad-request deta hai
+      // Number ko pehle onWhatsApp se resolve karo: phone JID + LID dono lo,
+      // naya block signal dono mangta hai warna 400 bad-request aata hai
       try {
         const [wa] = await sock.onWhatsApp(num);
         if (wa && wa.exists === false) {
           return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
         }
         target = [bareJid(wa?.jid), num + '@s.whatsapp.net'].find((j) => j && j.endsWith('@s.whatsapp.net'));
+        lidTarget = [bareJid(wa?.lid), bareJid(wa?.jid)].find((j) => j && j.endsWith('@lid')) || null;
       } catch (e) {
         target = num + '@s.whatsapp.net';
       }
     } else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) {
       // Private chat wala user — LID chat main phone JID alt fields main hota hai
+      lidTarget = [from, msg.key.remoteJidAlt, msg.key.participantAlt].map(bareJid).find((j) => j && j.endsWith('@lid')) || null;
       target = [msg.key.remoteJidAlt, msg.key.participantAlt, from].map(bareJid).find((j) => j && j.endsWith('@s.whatsapp.net')) || bareJid(from);
     } else {
       target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
       if (target && target.endsWith('@lid')) {
+        lidTarget = target;
         // Reply/mention target LID hai — participantAlt/remoteJidAlt se phone JID nikalo
         const contextInfo = msg.message?.extendedTextMessage?.contextInfo;
         const alts = [contextInfo?.participantAlt, contextInfo?.remoteJidAlt, senderIds(msg).includes(target) ? msg.key.participantAlt : null, from.endsWith('@lid') ? msg.key.remoteJidAlt : null].map(bareJid);
         target = alts.find((j) => j && j.endsWith('@s.whatsapp.net')) || target;
       }
-      // Group main quoted/mentioned banda LID ho to group list se phone JID nikalo
+      // Group main quoted/mentioned banda LID ho to group list se phone JID + LID nikalo
       if (target && target.endsWith('@lid') && from.endsWith('@g.us')) {
         try {
           const meta = await sock.groupMetadata(from);
           const person = meta.participants.find((p) => participantIds(p).includes(target));
-          if (person) target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
-        } catch (e) { /* phone JID na mile to neeche error jayega */ }
+          if (person) {
+            lidTarget = participantIds(person).find((j) => j.endsWith('@lid')) || lidTarget;
+            target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
+          }
+        } catch (e) { /* phone JID na mile to LID se hi try hoga */ }
       }
     }
     if (target && target.endsWith('@lid')) {
-      // LID par direct block/unblock nahi karna — bad-request aata hai
-      return sock.sendMessage(from, { text: '❌ Is user ka phone number nahi mila, LID par ye command nahi chal sakti. Number likh kar try karo, maslan 923001234567.' }, { quoted: msg });
+      // Sirf LID mila hai — signal repository mapping se phone JID lo
+      lidTarget = lidTarget || target;
+      try {
+        const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(lidTarget);
+        if (pn) target = bareJid(pn) || target;
+      } catch (e) { /* ignore */ }
     }
     if (!target) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}block 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}block likho.` }, { quoted: msg });
     }
     try {
-      await sock.updateBlockStatus(target, 'block');
+      // Raw blocklist iq: jid=LID aur pn_jid=phone JID dono bhejo
+      // (purana Baileys sirf phone bhejta hai, WhatsApp 400 bad-request deta hai)
+      if (!lidTarget && target.endsWith('@s.whatsapp.net')) {
+        try {
+          const [wa] = await sock.onWhatsApp(target.split('@')[0]);
+          lidTarget = [bareJid(wa?.lid), bareJid(wa?.jid)].find((j) => j && j.endsWith('@lid')) || null;
+        } catch (e) { /* ignore */ }
+      }
+      if (!lidTarget && target.endsWith('@s.whatsapp.net')) {
+        try {
+          const lid = bareJid(await sock.signalRepository?.lidMapping?.getLIDForPN?.(target));
+          if (lid && lid.endsWith('@lid')) lidTarget = lid;
+        } catch (e) { /* ignore */ }
+      }
+      // LID na mile to phone JID dono attrs main try karo
+      const pnJid = target.endsWith('@s.whatsapp.net') ? target : (lidTarget || target);
+      await sock.query({
+        tag: 'iq',
+        attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'blocklist' },
+        content: [{ tag: 'item', attrs: { action: 'block', jid: lidTarget || pnJid, pn_jid: pnJid } }],
+      });
       const label = target.endsWith('@s.whatsapp.net') ? `+${target.split('@')[0]}` : 'ye user';
       await sock.sendMessage(from, { text: `🚫 Block ho gaya: ${label}` }, { quoted: msg });
     } catch (e) {
@@ -686,47 +717,78 @@ const commands = {
   async unblock(sock, msg, args, from, ctx) {
     let target = null;
     const num = cleanNumber(args.join(''));
+    let lidTarget = null;
     if (isValidNumber(num)) {
-      // Number ko pehle onWhatsApp se resolve karo taake sahi phone JID mile;
-      // LID JID par direct block/unblock bad-request deta hai
+      // Number ko pehle onWhatsApp se resolve karo: phone JID + LID dono lo,
+      // naya block signal dono mangta hai warna 400 bad-request aata hai
       try {
         const [wa] = await sock.onWhatsApp(num);
         if (wa && wa.exists === false) {
           return sock.sendMessage(from, { text: `❌ Ye number WhatsApp par nahi hai: +${num}` }, { quoted: msg });
         }
         target = [bareJid(wa?.jid), num + '@s.whatsapp.net'].find((j) => j && j.endsWith('@s.whatsapp.net'));
+        lidTarget = [bareJid(wa?.lid), bareJid(wa?.jid)].find((j) => j && j.endsWith('@lid')) || null;
       } catch (e) {
         target = num + '@s.whatsapp.net';
       }
     } else if (from.endsWith('@s.whatsapp.net') || from.endsWith('@lid')) {
       // Private chat wala user — LID chat main phone JID alt fields main hota hai
+      lidTarget = [from, msg.key.remoteJidAlt, msg.key.participantAlt].map(bareJid).find((j) => j && j.endsWith('@lid')) || null;
       target = [msg.key.remoteJidAlt, msg.key.participantAlt, from].map(bareJid).find((j) => j && j.endsWith('@s.whatsapp.net')) || bareJid(from);
     } else {
       target = bareJid(quotedParticipant(msg)) || bareJid(mentionedJids(msg)[0]) || null;
       if (target && target.endsWith('@lid')) {
+        lidTarget = target;
         // Reply/mention target LID hai — participantAlt/remoteJidAlt se phone JID nikalo
         const contextInfo = msg.message?.extendedTextMessage?.contextInfo;
         const alts = [contextInfo?.participantAlt, contextInfo?.remoteJidAlt, senderIds(msg).includes(target) ? msg.key.participantAlt : null, from.endsWith('@lid') ? msg.key.remoteJidAlt : null].map(bareJid);
         target = alts.find((j) => j && j.endsWith('@s.whatsapp.net')) || target;
       }
-      // Group main quoted/mentioned banda LID ho to group list se phone JID nikalo
+      // Group main quoted/mentioned banda LID ho to group list se phone JID + LID nikalo
       if (target && target.endsWith('@lid') && from.endsWith('@g.us')) {
         try {
           const meta = await sock.groupMetadata(from);
           const person = meta.participants.find((p) => participantIds(p).includes(target));
-          if (person) target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
-        } catch (e) { /* phone JID na mile to neeche error jayega */ }
+          if (person) {
+            lidTarget = participantIds(person).find((j) => j.endsWith('@lid')) || lidTarget;
+            target = participantIds(person).find((j) => j.endsWith('@s.whatsapp.net')) || target;
+          }
+        } catch (e) { /* phone JID na mile to LID se hi try hoga */ }
       }
     }
     if (target && target.endsWith('@lid')) {
-      // LID par direct block/unblock nahi karna — bad-request aata hai
-      return sock.sendMessage(from, { text: '❌ Is user ka phone number nahi mila, LID par ye command nahi chal sakti. Number likh kar try karo, maslan 923001234567.' }, { quoted: msg });
+      // Sirf LID mila hai — signal repository mapping se phone JID lo
+      lidTarget = lidTarget || target;
+      try {
+        const pn = await sock.signalRepository?.lidMapping?.getPNForLID?.(lidTarget);
+        if (pn) target = bareJid(pn) || target;
+      } catch (e) { /* ignore */ }
     }
     if (!target) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}unblock 923001234567 — ya kisi user ki chat main ${prefixFor(ctx?.number)}unblock likho.` }, { quoted: msg });
     }
     try {
-      await sock.updateBlockStatus(target, 'unblock');
+      // Raw blocklist iq: jid=LID aur pn_jid=phone JID dono bhejo
+      // (purana Baileys sirf phone bhejta hai, WhatsApp 400 bad-request deta hai)
+      if (!lidTarget && target.endsWith('@s.whatsapp.net')) {
+        try {
+          const [wa] = await sock.onWhatsApp(target.split('@')[0]);
+          lidTarget = [bareJid(wa?.lid), bareJid(wa?.jid)].find((j) => j && j.endsWith('@lid')) || null;
+        } catch (e) { /* ignore */ }
+      }
+      if (!lidTarget && target.endsWith('@s.whatsapp.net')) {
+        try {
+          const lid = bareJid(await sock.signalRepository?.lidMapping?.getLIDForPN?.(target));
+          if (lid && lid.endsWith('@lid')) lidTarget = lid;
+        } catch (e) { /* ignore */ }
+      }
+      // LID na mile to phone JID dono attrs main try karo
+      const pnJid = target.endsWith('@s.whatsapp.net') ? target : (lidTarget || target);
+      await sock.query({
+        tag: 'iq',
+        attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'blocklist' },
+        content: [{ tag: 'item', attrs: { action: 'unblock', jid: lidTarget || pnJid, pn_jid: pnJid } }],
+      });
       const label = target.endsWith('@s.whatsapp.net') ? `+${target.split('@')[0]}` : 'ye user';
       await sock.sendMessage(from, { text: `✅ Unblock ho gaya: ${label}` }, { quoted: msg });
     } catch (e) {
