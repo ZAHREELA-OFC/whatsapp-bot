@@ -1319,9 +1319,9 @@ async report(sock, msg, args, from, ctx) {
       }
     }
     const lines = [
-      reported ? `Reported : +${num}` : `⚠️ Report fail (${reportErrors.join(' | ') || 'unknown'})`,
-      blocked ? `Blocked : +${num}` : `❌ Block fail (${blockErrors.join(' | ') || 'unknown'})`,
-      blocked ? (unblocked ? `✅ Unblock bhi ho gaya: +${num}` : `⚠️ Unblock fail (${unblockErrors.join(' | ') || 'unknown'})`) : null,
+      reported ? `Reported : ${num}` : `Report fail : ${num} (${reportErrors.join(' | ') || 'unknown'})`,
+      blocked ? `Blocked : ${num}` : `Block fail : ${num} (${blockErrors.join(' | ') || 'unknown'})`,
+      blocked ? (unblocked ? `Unblocked : ${num}` : `Unblock fail : ${num} (${unblockErrors.join(' | ') || 'unknown'})`) : null,
     ].filter(Boolean);
     await sock.sendMessage(from, { text: lines.join('\n') }, { quoted: msg });
   },
