@@ -301,6 +301,7 @@ function menuText(showOwner = false, number) {
     `│ ➤ ${p}getpp <number/link>\n` +
     `│ ➤ ${p}owner\n` +
     `│ ➤ ${p}block <number>\n` +
+    `│ ➤ ${p}unblock <number>\n` +
     `│ ➤ ${p}prefix null/reset\n` +
     `│ ➤ ${p}setsudo <number>\n` +
     `│ ➤ ${p}delsudo <number>\n` +
@@ -783,11 +784,27 @@ const commands = {
         } catch (e) { /* ignore */ }
       }
       // LID na mile to phone JID dono attrs main try karo
+      if (!lidTarget) {
+        // LID na mile to blocklist se target ki entry dhoondh kar uska LID lo
+        try {
+          const list = await sock.fetchBlocklist();
+          const entries = Array.isArray(list) ? list : [];
+          const numPart = target.split('@')[0];
+          const entry = entries.find((e) => {
+            const jid = typeof e === 'string' ? e : (e?.jid || e?.attrs?.jid || e?.id || '');
+            const pn = typeof e === 'string' ? '' : (e?.pn_jid || e?.attrs?.pn_jid || '');
+            return jid === target || pn === target || bareJid(jid)?.split('@')[0] === numPart || bareJid(pn)?.split('@')[0] === numPart;
+          });
+          const entryJid = typeof entry === 'string' ? entry : (entry?.jid || entry?.attrs?.jid || entry?.id || '');
+          if (entryJid.endsWith('@lid')) lidTarget = bareJid(entryJid);
+        } catch (e) { /* ignore */ }
+      }
       const pnJid = target.endsWith('@s.whatsapp.net') ? target : (lidTarget || target);
+      // Unblock stanza sirf LID mangta hai — pn_jid bhejne par Timed Out aata hai
       await sock.query({
         tag: 'iq',
         attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'blocklist' },
-        content: [{ tag: 'item', attrs: { action: 'unblock', jid: lidTarget || pnJid, pn_jid: pnJid } }],
+        content: [{ tag: 'item', attrs: { action: 'unblock', jid: lidTarget || pnJid } }],
       });
       const label = target.endsWith('@s.whatsapp.net') ? `+${target.split('@')[0]}` : 'ye user';
       await sock.sendMessage(from, { text: `✅ Unblock ho gaya: ${label}` }, { quoted: msg });
