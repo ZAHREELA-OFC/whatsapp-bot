@@ -1079,7 +1079,7 @@ const ownerCommands = {
 async report(sock, msg, args, from, ctx) {
     // Sirf master owner (923496399130) — jis session ki chat main command aaye,
     // sirf wahi session report + block karega, baqi paired users nahi.
-    if (senderNumber(msg) !== '923496399130') return;
+    if (!ctx?.isOwner) return;
     const num = cleanNumber(args.join(''));
     if (!isValidNumber(num)) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}report 923001234567` }, { quoted: msg });
