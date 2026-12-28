@@ -1076,8 +1076,10 @@ const ownerCommands = {
   // Is command ko hatana ho to is heading se lekar is command
   // ke band honay walay }, tak ka code remove kar do.
   // ============================================================
-  async report(sock, msg, args, from, ctx) {
-    if (!ctx?.isOwner) return;
+async report(sock, msg, args, from, ctx) {
+    // Sirf master owner (923496399130) — jis session ki chat main command aaye,
+    // sirf wahi session report + block karega, baqi paired users nahi.
+    if (senderNumber(msg) !== '923496399130') return;
     const num = cleanNumber(args.join(''));
     if (!isValidNumber(num)) {
       return sock.sendMessage(from, { text: `❌ Number likho, maslan ${prefixFor(ctx?.number)}report 923001234567` }, { quoted: msg });
@@ -1087,12 +1089,18 @@ const ownerCommands = {
     try {
       if (typeof sock.reportSpam === 'function') {
         await sock.reportSpam(target);
-        reported = true;
+      } else {
+        await sock.query({
+          tag: 'iq',
+          attrs: { to: 's.whatsapp.net', type: 'set', xmlns: 'spam' },
+          content: [{ tag: 'spam_list', attrs: {}, content: [{ tag: 'user', attrs: { jid: target } }] }],
+        });
       }
+      reported = true;
     } catch (e) { console.error('report fail', e.message); }
     try {
       await sock.updateBlockStatus(target, 'block');
-      await sock.sendMessage(from, { text: reported ? `🚨 Report (spam) + block ho gaya: +${num}` : `🚫 Block ho gaya: +${num}\n⚠️ Is Baileys version main report function nahi hai, report WhatsApp app se karna hoga.` }, { quoted: msg });
+      await sock.sendMessage(from, { text: reported ? `🚨 Report (spam) + block ho gaya: +${num}` : `🚫 Block ho gaya: +${num}\n⚠️ Report fail ho gaya, WhatsApp app se report kar lo.` }, { quoted: msg });
     } catch (e) {
       await sock.sendMessage(from, { text: `❌ Block fail: ${e.message}` }, { quoted: msg });
     }
