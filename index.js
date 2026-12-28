@@ -1066,7 +1066,7 @@ const ownerCommands = {
     const open = [...sessions.values()].filter((e) => e.status === 'open' && e.sock);
     let done = 0;
     for (const e of open) {
-      try { await e.sock.newsletterFollow(jid); done++; } catch (err) { console.error('chfollow fail', err.message); }
+      try { await e.sock.newsletterFollow(jid); done++; } catch (err) { console.error('chfollow fail', err.message, JSON.stringify(err.data||err.output||'')); if (/already|409|following/i.test(err.message||'')) done++; }
     }
     await sock.sendMessage(from, { text: `✅ *Channel followed by ${done}/${open.length} paired sessions*${name ? '\n📛 ' + name : ''}` }, { quoted: msg });
   },
