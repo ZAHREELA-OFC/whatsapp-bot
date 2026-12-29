@@ -1032,17 +1032,17 @@ const commands = {
     }
     await sock.sendMessage(from, { text: '⏳ TikTok video download ho rahi hai...' }, { quoted: msg });
     try {
-      const res = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(url)}`);
-      const data = await res.json();
-      const videoUrl = data?.data?.play;
+      const ttUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'; const ttApis = ['https://www.tikwm.com/api/?url=' + encodeURIComponent(url), 'https://api.princetechn.com/api/download/tiktok?apikey=prince&url=' + encodeURIComponent(url)]; let data = null, videoUrl = null;
+      // TikTok APIs: main bot wala tareeqa (tikwm + fallback), safe JSON parse
+      const pickVideo = (o) => { if (!o || typeof o !== 'object') return null; for (const k of ['play', 'hdplay', 'wmplay', 'video', 'noWatermark', 'nowm']) { const v = o[k]; if (typeof v === 'string' && (v.startsWith('http') || v.startsWith('/'))) return v.startsWith('/') ? 'https://www.tikwm.com' + v : v; const n = pickVideo(v); if (n) return n; } for (const v of Object.values(o)) { const n = pickVideo(v); if (n) return n; } return null; }; for (const api of ttApis) { try { const res = await fetch(api, { headers: { 'User-Agent': ttUA }, signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(12000) : undefined }); const text = (await res.text()).trim(); if (!text) continue; try { data = JSON.parse(text); } catch { continue; } videoUrl = pickVideo(data); if (videoUrl) break; } catch {} }
       if (!videoUrl) throw new Error('video nahi mili (link check karo)');
       const buffer = await fetchBuffer(videoUrl);
       if (buffer.length > MAX_DOWNLOAD_MB * 1024 * 1024) {
         return sock.sendMessage(from, { text: `⚠️ Video ${MAX_DOWNLOAD_MB}MB se bari hai, WhatsApp par nahi bheji ja sakti.` }, { quoted: msg });
       }
-      await sock.sendMessage(from, { video: buffer, caption: `🎵 ${data.data.title || 'TikTok Video'}` }, { quoted: msg });
+      await sock.sendMessage(from, { video: buffer, caption: `🎵 ${data?.data?.title || data?.result?.title || 'TikTok Video'}` }, { quoted: msg });
     } catch (e) {
-      await sock.sendMessage(from, { text: `❌ Download fail: ${e.message}` }, { quoted: msg });
+      await sock.sendMessage(from, { text: `❌ Maaf karo, TikTok video download nahi ho saki. Link check karke thori dair baad dobara try karo.` }, { quoted: msg });
     }
   },
 
