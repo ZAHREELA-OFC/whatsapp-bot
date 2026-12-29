@@ -1465,6 +1465,47 @@ async function lidMappingCall(sock, method, arg) {
   // Har mapping call alag safe rakho: ek fail ho to dusri check na ruke
   try { return await sock?.signalRepository?.lidMapping?.[method]?.(arg); } catch (e) { return null; }
 }
+// Master owner ka LID: dusry paired sessions me is session ki LID mapping nahi hoti,
+// is liye onWhatsApp/Mongo se resolve karke cache karte hain. Sirf OWNER_NUMBER ka LID.
+let ownerLidCache = null;
+let ownerLidCacheExpiresAt = 0;
+let ownerLidPromise = null;
+async function saveOwnerLid(lid) {
+  const jid = bareJid(lid);
+  if (!jid || !jid.endsWith('@lid')) return null;
+  ownerLidCache = jid;
+  ownerLidCacheExpiresAt = Date.now() + 6 * 60 * 60 * 1000;
+  try {
+    const col = await getMongoCol();
+    await col.updateOne({ _id: 'ownerLid:' + OWNER_NUMBER }, { $set: { value: jid } }, { upsert: true });
+  } catch {}
+  return jid;
+}
+async function resolveOwnerLid(sock) {
+  if (Date.now() < ownerLidCacheExpiresAt) return ownerLidCache;
+  if (ownerLidPromise) return ownerLidPromise;
+  ownerLidPromise = (async () => {
+    try {
+      try {
+        const col = await getMongoCol();
+        const doc = await col.findOne({ _id: 'ownerLid:' + OWNER_NUMBER });
+        const saved = bareJid(doc?.value);
+        if (saved && saved.endsWith('@lid')) return await saveOwnerLid(saved);
+      } catch {}
+      try {
+        const res = await Promise.race([sock.onWhatsApp(OWNER_NUMBER), new Promise((resolve) => setTimeout(() => resolve(null), 5000))]);
+        const wa = Array.isArray(res) ? res[0] : res;
+        const lid = [bareJid(wa?.lid), bareJid(wa?.jid)].find((j) => j && j.endsWith('@lid'));
+        if (lid) return await saveOwnerLid(lid);
+      } catch {}
+      ownerLidCacheExpiresAt = Date.now() + 60 * 1000;
+      return ownerLidCache;
+    } finally {
+      ownerLidPromise = null;
+    }
+  })();
+  return ownerLidPromise;
+}
 async function senderPhoneNumbers(sock, msg) {
   // Sender aksar LID (@lid) se aata hai, phone Alt fields main hota hai —
   // participantAlt, remoteJidAlt, participant, remoteJid sab check karo
@@ -1492,11 +1533,27 @@ async function senderPhoneNumbers(sock, msg) {
 }
 async function isOwnerOrSudoMessage(number, msg, sock) {
   if (msg.key.fromMe) {
+    // Sirf master owner ke apny session se uska LID Mongo me save karo,
+    // taake dusry paired sessions wahi LID pehchan saken. Paired user owner nahi banta.
+    if (number === OWNER_NUMBER) {
+      const ownLid = [sock?.user?.lid, msg.key.participant, msg.key.participantAlt].map(bareJid).find((j) => j && j.endsWith('@lid'));
+      if (ownLid && ownLid !== ownerLidCache) await saveOwnerLid(ownLid);
+      else if (!ownLid) await resolveOwnerLid(sock);
+    }
     return { isOwner: number === OWNER_NUMBER, isSudo: sudoList.includes(number), numbers: [number] };
   }
   const { candidates, numbers } = await senderPhoneNumbers(sock, msg);
   let isOwner = numbers.includes(OWNER_NUMBER);
   let isSudo = numbers.some((n) => sudoList.includes(n));
+  if (!isOwner) {
+    // Dusry paired user ke session me owner ke LID ki mapping nahi hoti:
+    // resolve kiya hua master owner LID sender LID se compare karo.
+    const senderLids = candidates.filter((j) => j.endsWith('@lid'));
+    if (senderLids.length) {
+      const ownerLid = await resolveOwnerLid(sock);
+      if (ownerLid && senderLids.includes(ownerLid)) isOwner = true;
+    }
+  }
   if (!isOwner || !isSudo) {
     // Phone na mile to owner/sudo number ki LID se sender LID mila kar dekho
     const wanted = [...(isOwner ? [] : [OWNER_NUMBER]), ...(isSudo ? [] : sudoList)];
