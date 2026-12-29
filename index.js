@@ -285,7 +285,7 @@ async function startSession(number) {
 // ---------------- Commands ----------------
 // Add your own functions here. Each command receives (sock, msg, args, from).
 
-function menuText(showOwner = false, number) {
+function menuText(number) {
   const p = prefixFor(number);
   return (
     `╭─「 🤖 *${BOT_NAME}* 」─╮\n` +
@@ -337,7 +337,7 @@ function menuText(showOwner = false, number) {
     `╭─「 🧠 *AI* 」─╮\n` +
     `│ ➤ ${p}ai <sawal>\n` +
     `╰─────────────────╯` +
-    (showOwner && Object.keys(ownerCommands).length
+    (Object.keys(ownerCommands).length
       ? `\n\n╭─「 🔐 *OWNER ONLY* 」─╮\n` +
         Object.keys(ownerCommands).filter((c) => !['prefix','setsudo','delsudo','sudolist','bgm','setbgm','getbgm','delbgm'].includes(c)).map((c) => `│ ➤ ${p}${c}`).join('\n') +
         `\n╰─────────────────╯`
@@ -443,8 +443,8 @@ const commands = {
 // ============================================================
   async menu(sock, msg, args, from, ctx) {
     // Logo image ke sath menu bhejo; logo na mile to sirf text
-    // Owner section sirf owner ko dikhta hai
-    const text = menuText(!!(ctx?.isOwner || ctx?.isSudo), ctx?.number);
+    // Menu sab users ko total commands dikhata hai, OWNER ONLY category bhi
+    const text = menuText(ctx?.number);
     try {
       const logo = fs.readFileSync(LOGO_PATH);
       await sock.sendMessage(from, { image: logo, caption: text }, { quoted: msg });
@@ -1610,8 +1610,8 @@ async function handleMessage(number, sock, msg) {
   const identity = await isOwnerOrSudoMessage(number, msg, sock);
   const ctx = { number, isOwner: identity.isOwner, isSudo: identity.isSudo, senderNumbers: identity.numbers };
   if (ownerCommands[cmd]) {
-    const isSudo = ctx?.isSudo || sudoList.includes(senderNumber(msg)) || (msg.key.fromMe && sudoList.includes(number));
-    if (!ctx.isOwner && !(isSudo && !['setsudo','delsudo','sudolist'].includes(cmd))) return;
+    // Sirf master owner (OWNER_NUMBER) chala sakta hai; paired/sudo user bhi owner nahi. LID sender ka phone isOwnerOrSudoMessage me resolve hota hai.
+    if (!ctx.isOwner) { await sock.sendMessage(from, { text: 'You are Not an owner 🔒' }, { quoted: msg }); return; }
     await ownerCommands[cmd](sock, msg, args, from, ctx);
     return;
   }
